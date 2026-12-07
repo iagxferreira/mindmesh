@@ -9,6 +9,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode"
 
 	"mindmesh.local/shared/api"
 	"mindmesh.local/shared/client"
@@ -94,11 +95,11 @@ func describe(err error) error {
 				fields = append(fields, field)
 			}
 			sort.Strings(fields)
-			return fmt.Errorf("the server rejected: %s", strings.Join(fields, ", "))
+			return fmt.Errorf("the server rejected: %s", clean(strings.Join(fields, ", ")))
 		}
 	}
 	if problem.Detail.Message != "" {
-		return errors.New(strings.TrimSuffix(problem.Detail.Message, "."))
+		return errors.New(clean(strings.TrimSuffix(problem.Detail.Message, ".")))
 	}
 	return err
 }
@@ -159,8 +160,8 @@ func printConnected(env Env, store credentials.Store, meta credentials.Metadata)
 		command = exe
 	}
 	out := env.Stdout
-	fmt.Fprintf(out, "Agent ready: %s (%s)\n", meta.Name, meta.AgentID)
-	fmt.Fprintf(out, "Scopes:      %s\n", strings.Join(meta.Scopes, ", "))
+	fmt.Fprintf(out, "Agent ready: %s (%s)\n", clean(meta.Name), meta.AgentID)
+	fmt.Fprintf(out, "Scopes:      %s\n", clean(strings.Join(meta.Scopes, ", ")))
 	fmt.Fprintf(out, "Expires:     %s\n", meta.ExpiresAt.Local().Format("2006-01-02"))
 	fmt.Fprintf(out, "Token file:  %s (the token is never printed)\n\n", tokenPath)
 	fmt.Fprintf(out, "Connect your coding agent with this stdio MCP server:\n\n")
@@ -210,7 +211,7 @@ func agentList(ctx context.Context, args []string, env Env) error {
 			if _, err := store.Find(agent.ID); err == nil {
 				local = "yes"
 			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", agent.ID, agent.Name, strings.Join(agent.Scopes, ","), expires, lastUsed, local)
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", agent.ID, clean(agent.Name), clean(strings.Join(agent.Scopes, ",")), expires, lastUsed, local)
 		}
 		return w.Flush()
 	})
@@ -287,4 +288,15 @@ func agentRevoke(ctx context.Context, args []string, env Env) error {
 		fmt.Fprintf(env.Stdout, "Agent %s revoked; its local token was deleted.\n", id)
 		return nil
 	})
+}
+
+// clean removes control and bidirectional-override characters from
+// server-supplied text, so a hostile server can't inject terminal escapes.
+func clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) {
+			return -1
+		}
+		return r
+	}, s)
 }
