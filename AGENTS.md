@@ -126,6 +126,11 @@ not a security sandbox.
 Include necessary tests with each feature; independent QA is additional evidence,
 not a replacement for the feature owner's tests.
 
+- Use the root Makefile for common workflows and module-level Makefiles for
+  independent API/desktop/test execution. Keep `help` the default, declare phony
+  targets, use locked dependencies, and document required environment variables.
+  Do not hide installs, migrations, baseline acceptance, or destructive cleanup
+  inside ordinary build/test targets.
 - Backend: focused service unit tests, `httptest` handler checks, real PostgreSQL
   integration tests, and real HTTP acceptance checks.
 - RLS: test with the actual restricted runtime role, not a superuser. Cover
@@ -137,6 +142,8 @@ not a replacement for the feature owner's tests.
   boundary tests over arbitrary coverage targets.
 - Deliver a multi-stage, non-root API image and a reproducible Compose setup for
   PostgreSQL, explicit migrations, and API execution/tests.
+- The desktop GUI runs on a supported host. Containerized browser/build tests
+  must not be presented as a containerized native Wails runtime.
 - Distinguish readiness from liveness, wait for migrations, support graceful
   shutdown, and retain database data across API restarts.
 - Keep secrets out of images and version control. Bind local development ports

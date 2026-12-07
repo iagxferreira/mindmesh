@@ -82,4 +82,7 @@ const (
 	CodeRateLimited          = "RATE_LIMITED"
 	CodeInternalError        = "INTERNAL_ERROR"
 	CodeNotReady             = "NOT_READY"
+	CodeNotFound             = "NOT_FOUND"
+	CodeMethodNotAllowed     = "METHOD_NOT_ALLOWED"
+	CodeAgentLimitReached    = "AGENT_LIMIT_REACHED"
 )

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -65,38 +66,50 @@ func New(serverURL string) (*Client, error) {
 
 func (c *Client) Register(ctx context.Context, input api.RegisterRequest) (api.AuthResponse, error) {
 	var result api.AuthResponse
-	err := c.do(ctx, http.MethodPost, "/v1/auth/register", "", input, &result)
+	err := c.do(ctx, http.MethodPost, "/v1/auth/register", http.StatusCreated, "", input, &result)
+	if err != nil {
+		return api.AuthResponse{}, err
+	}
 	return result, err
 }
 
 func (c *Client) Login(ctx context.Context, input api.LoginRequest) (api.AuthResponse, error) {
 	var result api.AuthResponse
-	err := c.do(ctx, http.MethodPost, "/v1/auth/login", "", input, &result)
+	err := c.do(ctx, http.MethodPost, "/v1/auth/login", http.StatusOK, "", input, &result)
+	if err != nil {
+		return api.AuthResponse{}, err
+	}
 	return result, err
 }
 
 func (c *Client) Session(ctx context.Context, token string) (api.Session, error) {
 	var result api.Session
-	err := c.do(ctx, http.MethodGet, "/v1/auth/session", token, nil, &result)
+	err := c.do(ctx, http.MethodGet, "/v1/auth/session", http.StatusOK, token, nil, &result)
+	if err != nil {
+		return api.Session{}, err
+	}
 	return result, err
 }
 
 func (c *Client) Logout(ctx context.Context, token string) error {
-	return c.do(ctx, http.MethodPost, "/v1/auth/logout", token, nil, nil)
+	return c.do(ctx, http.MethodPost, "/v1/auth/logout", http.StatusNoContent, token, nil, nil)
 }
 
 func (c *Client) Inbox(ctx context.Context, token string) (api.InboxResponse, error) {
 	var result api.InboxResponse
-	err := c.do(ctx, http.MethodGet, "/v1/fast-track/requests", token, nil, &result)
+	err := c.do(ctx, http.MethodGet, "/v1/fast-track/requests", http.StatusOK, token, nil, &result)
+	if err != nil {
+		return api.InboxResponse{}, err
+	}
 	return result, err
 }
 
 func (c *Client) Health(ctx context.Context) error {
 	var result api.HealthResponse
-	return c.do(ctx, http.MethodGet, "/healthz", "", nil, &result)
+	return c.do(ctx, http.MethodGet, "/healthz", http.StatusOK, "", nil, &result)
 }
 
-func (c *Client) do(ctx context.Context, method, path, token string, input, output any) error {
+func (c *Client) do(ctx context.Context, method, path string, expectedStatus int, token string, input, output any) error {
 	var body io.Reader
 	if input != nil {
 		data, err := json.Marshal(input)
@@ -138,10 +151,26 @@ func (c *Client) do(ctx context.Context, method, path, token string, input, outp
 		}
 		return &APIError{Status: res.StatusCode, Detail: problem.Error}
 	}
-	if output != nil {
-		if err := json.Unmarshal(data, output); err != nil {
-			return errors.New("server returned invalid JSON")
-		}
+	if res.StatusCode != expectedStatus {
+		return errors.New("server returned an unexpected success status")
 	}
-	return nil
+	if output == nil {
+		if len(data) != 0 {
+			return errors.New("server returned an unexpected response body")
+		}
+		return nil
+	}
+	mediaType, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		return errors.New("server returned an unexpected content type")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(output); err != nil {
+		return errors.New("server returned invalid JSON")
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return errors.New("server returned multiple or invalid JSON values")
+	}
+	return validateResponse(output)
 }

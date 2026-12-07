@@ -1,6 +1,17 @@
 # Mindmesh API
 
-Independent Go module: build and test from this directory with `GOWORK=off`.
+Independent Go module (the Makefile sets `GOWORK=off`). `make` lists targets.
+
+```sh
+make check              # gofmt check, vet, tests that need no database
+make build              # bin/mindmesh-api
+make migrate            # needs the migration variables below
+make run                # needs DATABASE_URL
+make test-integration   # needs MINDMESH_TEST_DATABASE_URL (disposable cluster)
+make docker-build       # runtime image; docker-build-test for the test image
+```
+
+There are no database init scripts: `migrate` creates every role.
 
 ## Database
 
@@ -15,6 +26,46 @@ Independent Go module: build and test from this directory with `GOWORK=off`.
 Never give the migration variables to the API server. The password is sent in an
 `ALTER ROLE` statement, so do not enable PostgreSQL `log_statement` for it.
 
+## Server
+
+`mindmesh-api serve` (the default command).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DATABASE_URL` | required | `mindmesh_api` URL; privileged roles are refused |
+| `MINDMESH_LISTEN_ADDR` | `127.0.0.1:8080` | Listen address |
+| `MINDMESH_REGISTRATION_ENABLED` | `false` | Open self-service registration (set `true` for local development) |
+| `MINDMESH_REGISTER_RATE_PER_MINUTE` | `5` | Per client address, process-local |
+| `MINDMESH_LOGIN_RATE_PER_MINUTE` | `10` | Per client address, process-local |
+
+The server speaks plain HTTP. Any non-loopback deployment must terminate TLS in
+front of it, and use `sslmode=verify-full` for a remote database. Rate limits key
+on the direct peer address, so clients behind one proxy or NAT share a limit.
+
+Code layout: `internal/usecase` (policy; no HTTP or pgx), `internal/httpapi`
+(HTTP transport and `/mcp` authentication), `internal/mcpapi` (MCP tools), `internal/postgres` (explicit pgx SQL and RLS transactions),
+`internal/security` (Argon2id, tokens).
+
+## Agents and MCP
+
+Contract: `docs/contracts/agents-mcp-v1.md`. No new environment variables; run
+`migrate` to apply `0002_agents.sql` (readiness fails until then).
+
+- `/v1/agents` (session token): create, list, rotate, revoke your own agents.
+  At most 20 unrevoked agents per user, expired ones included; revoke to free a
+  slot. Tokens last 90 days and are returned only by create and rotate.
+- `POST /mcp` (agent token): stateless Streamable HTTP, protocol 2026-07-28 or
+  2025-11-25, one tool `whoami`. 1 MiB bodies; 120 requests per minute per
+  agent, process-local. A peer address with 300 failed authentications in a
+  minute gets 429 before any lookup; agents behind one proxy or NAT share that
+  budget. Logging out does not disconnect agents; revoke them.
+- 2026-07-28 requests need the `MCP-Protocol-Version`, `Mcp-Method`, and (for
+  tool calls) `Mcp-Name` headers, as the protocol specifies.
+- Cross-origin browser requests get 403. A request arriving on a loopback
+  address with a non-loopback `Host` also gets 403 (DNS rebinding protection), so
+  a TLS proxy on the same machine must send a loopback `Host` to `/mcp` or reach
+  the API over a non-loopback address.
+
 ## Tests
 
 Database tests need a real PostgreSQL superuser URL of a **disposable** cluster:
@@ -28,3 +79,45 @@ MINDMESH_REQUIRE_POSTGRES=1 GOWORK=off go test -race ./...
 
 Without the URL they are skipped and prove nothing;
 `MINDMESH_REQUIRE_POSTGRES=1` turns that into a failure.
+
+## Containers
+
+Build from the repository root:
+
+```sh
+docker build -f services/api/Dockerfile -t mindmesh-api .
+docker build -f services/api/Dockerfile --target test -t mindmesh-api-test .
+```
+
+The image runs as UID 65532, works with a read-only root filesystem, and takes
+`serve` (default), `migrate`, or `healthcheck` (readiness) as its command.
+
+### Compose wiring
+
+The root `compose.yaml` should provide the following. Passwords come from an
+uncommitted `.env` and must be URL-safe (for example hex).
+
+| Service | Image / target | Command | Environment |
+| --- | --- | --- | --- |
+| `db` | `postgres:18.7-trixie`, volume on `/var/lib/postgresql` | default | `POSTGRES_PASSWORD`, `POSTGRES_DB=mindmesh` |
+| `migrate` | runtime | `migrate` | `MIGRATION_DATABASE_URL=postgres://postgres:${POSTGRES_PASSWORD}@db:5432/mindmesh?sslmode=disable`, `MINDMESH_RUNTIME_PASSWORD` |
+| `api` | runtime | `serve` | `DATABASE_URL=postgres://mindmesh_api:${MINDMESH_RUNTIME_PASSWORD}@db:5432/mindmesh?sslmode=disable`, `MINDMESH_REGISTRATION_ENABLED=true` (development only) |
+| `db-test` | `postgres:18.7-trixie`, no persistent volume | default | `POSTGRES_PASSWORD` (test-only) |
+| `api-test` | `test` | default | `MINDMESH_TEST_DATABASE_URL=postgres://postgres:...@db-test:5432/postgres?sslmode=disable` |
+
+- `db` and `db-test` need a TCP healthcheck: `pg_isready -h 127.0.0.1 -U postgres`.
+- `migrate` waits for `db` healthy; `api` waits for `migrate`
+  `service_completed_successfully`.
+- Publish `127.0.0.1:8080:8080` only; do not publish the database.
+- `api`: `read_only: true`, `cap_drop: [ALL]`,
+  `security_opt: [no-new-privileges:true]`, `stop_grace_period: 20s`.
+- `db-test` must be separate from `db`; put the test services in a `test` profile.
+
+```sh
+docker compose build
+docker compose up -d --wait api          # runs migrate first
+curl -fsS http://127.0.0.1:8080/readyz
+docker compose run --rm migrate          # explicit re-run; idempotent
+docker compose --profile test run --rm --build api-test
+docker compose stop                      # never `down -v`: it deletes data
+```
