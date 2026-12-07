@@ -43,8 +43,26 @@ front of it, and use `sslmode=verify-full` for a remote database. Rate limits ke
 on the direct peer address, so clients behind one proxy or NAT share a limit.
 
 Code layout: `internal/usecase` (policy; no HTTP or pgx), `internal/httpapi`
-(transport), `internal/postgres` (explicit pgx SQL and RLS transactions),
+(HTTP transport and `/mcp` authentication), `internal/mcpapi` (MCP tools), `internal/postgres` (explicit pgx SQL and RLS transactions),
 `internal/security` (Argon2id, tokens).
+
+## Agents and MCP
+
+Contract: `docs/contracts/agents-mcp-v1.md`. No new environment variables; run
+`migrate` to apply `0002_agents.sql` (readiness fails until then).
+
+- `/v1/agents` (session token): create, list, rotate, revoke your own agents.
+  At most 20 unrevoked agents per user, expired ones included; revoke to free a
+  slot. Tokens last 90 days and are returned only by create and rotate.
+- `POST /mcp` (agent token): stateless Streamable HTTP, protocol 2026-07-28 or
+  2025-11-25, one tool `whoami`. 1 MiB bodies; 120 requests per minute per
+  agent, process-local. Logging out does not disconnect agents; revoke them.
+- 2026-07-28 requests need the `MCP-Protocol-Version`, `Mcp-Method`, and (for
+  tool calls) `Mcp-Name` headers, as the protocol specifies.
+- Cross-origin browser requests get 403. A request arriving on a loopback
+  address with a non-loopback `Host` also gets 403 (DNS rebinding protection), so
+  a TLS proxy on the same machine must send a loopback `Host` to `/mcp` or reach
+  the API over a non-loopback address.
 
 ## Tests
 
