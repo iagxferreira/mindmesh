@@ -1,5 +1,21 @@
 export namespace api {
 	
+	export class LoginRequest {
+	    tenantSlug: string;
+	    email: string;
+	    password: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LoginRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tenantSlug = source["tenantSlug"];
+	        this.email = source["email"];
+	        this.password = source["password"];
+	    }
+	}
 	export class RegisterRequest {
 	    tenantName: string;
 	    tenantSlug: string;
