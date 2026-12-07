@@ -3,7 +3,7 @@
 DOCKER ?= docker
 COMPOSE ?= $(DOCKER) compose
 
-.PHONY: help doctor install check check-api check-desktop test test-shared test-api \
+.PHONY: help doctor setup install update uninstall check check-api check-desktop test test-shared test-api \
 	test-desktop test-ui test-visual test-integration build api-run api-build \
 	desktop-dev desktop-build browser-dev up down logs ps db-up migrate docker-build \
 	env test-api-docker
@@ -14,8 +14,22 @@ help: ## Show development commands
 doctor: ## Report available tools and native/container prerequisites
 	@sh scripts/doctor.sh
 
-install: ## Install locked desktop dependencies; does not install system packages
+setup: ## Install locked desktop dependencies; does not install system packages
 	$(MAKE) -C apps/desktop install
+
+install: ## Build and install the mindmesh CLI into ~/.local/bin (override with PREFIX=)
+	$(MAKE) -C apps/cli install
+
+update: ## Pull the latest changes (fast-forward only), then reinstall the CLI
+	@if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then \
+	  git pull --ff-only; \
+	else \
+	  echo "No upstream branch is configured; reinstalling from the current checkout."; \
+	fi
+	$(MAKE) install
+
+uninstall: ## Remove the installed mindmesh CLI; agent tokens are kept
+	$(MAKE) -C apps/cli uninstall
 
 test-shared: ## Check shared Go formatting, vet, and race tests
 	@sh scripts/check-shared.sh

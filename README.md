@@ -26,7 +26,8 @@ your shell has not activated the pinned tools.
 | Command | Purpose |
 | --- | --- |
 | `make doctor` | Check tools, Docker daemon, and native prerequisites without installing anything |
-| `make install` | Install locked frontend dependencies |
+| `make setup` | Install locked frontend dependencies |
+| `make install` / `make update` / `make uninstall` | Install, update (fast-forward pull + reinstall) or remove the `mindmesh` CLI in `~/.local/bin` |
 | `make up` | Build/start the containerized API and PostgreSQL with migrations/readiness |
 | `make down` | Stop containers without deleting database data |
 | `make logs` / `make ps` | Inspect running services |
