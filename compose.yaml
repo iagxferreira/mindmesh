@@ -1,0 +1,93 @@
+# Local development stack: PostgreSQL, a one-shot migration job, and the API.
+# Secrets come from an uncommitted .env (create one with `make env`).
+# Never run `docker compose down -v`: it deletes the database volume.
+
+name: mindmesh
+
+x-api-image: &api-image
+  build:
+    context: .
+    dockerfile: services/api/Dockerfile
+    target: runtime
+  image: mindmesh-api:dev
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+x-postgres: &postgres
+  image: postgres:18.7-trixie
+  healthcheck:
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+    interval: 5s
+    timeout: 5s
+    retries: 10
+    start_period: 10s
+
+services:
+  db:
+    <<: *postgres
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (run make env)}
+      POSTGRES_DB: mindmesh
+    volumes:
+      - db-data:/var/lib/postgresql
+    # Not published: only reachable on the Compose network.
+
+  # Applies migrations and creates the restricted mindmesh_api role.
+  # Only this service receives the superuser migration credential.
+  migrate:
+    <<: [*api-image, *hardening]
+    command: ["migrate"]
+    environment:
+      MIGRATION_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/mindmesh?sslmode=disable
+      MINDMESH_RUNTIME_PASSWORD: ${MINDMESH_RUNTIME_PASSWORD:?set MINDMESH_RUNTIME_PASSWORD in .env (run make env)}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: [*api-image, *hardening]
+    command: ["serve"]
+    environment:
+      DATABASE_URL: postgres://mindmesh_api:${MINDMESH_RUNTIME_PASSWORD}@db:5432/mindmesh?sslmode=disable
+      MINDMESH_REGISTRATION_ENABLED: ${MINDMESH_REGISTRATION_ENABLED:-true}
+      MINDMESH_REGISTER_RATE_PER_MINUTE: ${MINDMESH_REGISTER_RATE_PER_MINUTE:-5}
+      MINDMESH_LOGIN_RATE_PER_MINUTE: ${MINDMESH_LOGIN_RATE_PER_MINUTE:-10}
+    ports:
+      - "127.0.0.1:${MINDMESH_API_PORT:-8080}:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 20s
+    restart: unless-stopped
+
+  # Test profile: a separate, disposable PostgreSQL with no persistent volume.
+  # The backend tests create/drop mm_test_* databases and reset role passwords,
+  # so they must never point at the development `db` service.
+  db-test:
+    <<: *postgres
+    profiles: [test]
+    environment:
+      POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:-}  # empty: the postgres image refuses to start
+    tmpfs:
+      - /var/lib/postgresql
+
+  api-test:
+    profiles: [test]
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+      target: test
+    image: mindmesh-api-test:dev
+    environment:
+      MINDMESH_TEST_DATABASE_URL: postgres://postgres:${TEST_POSTGRES_PASSWORD}@db-test:5432/postgres?sslmode=disable
+      MINDMESH_REQUIRE_POSTGRES: "1"
+    depends_on:
+      db-test:
+        condition: service_healthy
+
+volumes:
+  db-data:

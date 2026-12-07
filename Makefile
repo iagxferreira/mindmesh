@@ -5,7 +5,8 @@ COMPOSE ?= $(DOCKER) compose
 
 .PHONY: help doctor install check check-api check-desktop test test-shared test-api \
 	test-desktop test-ui test-visual test-integration build api-run api-build \
-	desktop-dev desktop-build browser-dev up down logs ps db-up migrate docker-build
+	desktop-dev desktop-build browser-dev up down logs ps db-up migrate docker-build \
+	env test-api-docker
 
 help: ## Show development commands
 	@awk 'BEGIN { FS = ":.*## "; printf "\nMindmesh development\n\n" } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-22s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -62,8 +63,19 @@ browser-dev: ## Preview desktop React UI; not a native Wails substitute
 
 build: api-build desktop-build ## Build API and native desktop modules
 
+env: ## Create .env with random local secrets; never overwrites an existing file
+	@if [ -e .env ]; then echo ".env already exists; leaving it unchanged."; exit 0; fi; \
+	umask 077; { \
+	  echo "POSTGRES_PASSWORD=$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"; \
+	  echo "MINDMESH_RUNTIME_PASSWORD=$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"; \
+	  echo "TEST_POSTGRES_PASSWORD=$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"; \
+	} > .env; echo "Created .env (mode 600). Keep it out of version control."
+
 docker-build: ## Build the API runtime image through Compose
 	$(COMPOSE) build api
+
+test-api-docker: ## Run backend tests in Docker against a disposable PostgreSQL
+	$(COMPOSE) --profile test run --rm --build api-test
 
 db-up: ## Start PostgreSQL and wait for its health check
 	$(COMPOSE) up -d --wait db
