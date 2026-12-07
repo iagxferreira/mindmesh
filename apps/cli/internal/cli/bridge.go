@@ -15,9 +15,6 @@ import (
 	"mindmesh.local/shared/credentials"
 )
 
-// version is reported to MCP peers.
-const version = "0.1.0"
-
 func runMCP(ctx context.Context, args []string, env Env) error {
 	var agentID string
 	fs := newFlags("mcp", env)
@@ -66,7 +63,7 @@ func serveBridge(ctx context.Context, server, token string, local mcp.Transport,
 			return errors.New("refusing to follow a redirect with agent credentials")
 		},
 	}
-	remote := mcp.NewClient(&mcp.Implementation{Name: "mindmesh-bridge", Version: version}, nil)
+	remote := mcp.NewClient(&mcp.Implementation{Name: "mindmesh-bridge", Version: Version}, nil)
 	connectCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	session, err := remote.Connect(connectCtx, &mcp.StreamableClientTransport{
 		Endpoint: endpoint, HTTPClient: httpClient, MaxRetries: -1, DisableStandaloneSSE: true,
@@ -77,7 +74,7 @@ func serveBridge(ctx context.Context, server, token string, local mcp.Transport,
 	}
 	defer session.Close()
 
-	bridge := mcp.NewServer(&mcp.Implementation{Name: "mindmesh", Version: version}, nil)
+	bridge := mcp.NewServer(&mcp.Implementation{Name: "mindmesh", Version: Version}, nil)
 	count := 0
 	for tool, err := range session.Tools(ctx, nil) {
 		if err != nil {

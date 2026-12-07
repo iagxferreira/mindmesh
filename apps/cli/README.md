@@ -3,10 +3,20 @@
 Registers coding agents with a Mindmesh server and connects them over MCP.
 Contract: [`docs/contracts/agents-mcp-v1.md`](../../docs/contracts/agents-mcp-v1.md).
 
+## Install, update, uninstall
+
+From the repository root (or `make -C apps/cli …`):
+
 ```sh
-make install     # or: make build  ->  bin/mindmesh
-make check       # formatting, vet, race tests (no server needed)
+make install      # builds and installs ~/.local/bin/mindmesh (no sudo)
+make update       # git pull --ff-only, then reinstall
+make uninstall    # removes the binary; agent tokens are kept
+mindmesh version  # shows the installed build (git describe)
 ```
+
+Set `PREFIX` to install elsewhere, e.g. `make install PREFIX=/opt/mindmesh`
+(the binary goes to `$PREFIX/bin`). Make sure that directory is on your `PATH`.
+`make check` runs formatting, vet and race tests without a server.
 
 ## Connect an agent
 

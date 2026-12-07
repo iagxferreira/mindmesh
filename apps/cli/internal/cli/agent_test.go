@@ -160,6 +160,15 @@ func TestListShowsAgentsAndLocalTokens(t *testing.T) {
 	}
 }
 
+func TestVersion(t *testing.T) {
+	for _, arg := range []string{"version", "--version"} {
+		h := newHarness(t, "")
+		if code, out := h.run(arg); code != 0 || out != "mindmesh "+Version+"\n" {
+			t.Fatalf("%s: exit %d: %q", arg, code, out)
+		}
+	}
+}
+
 func TestRejectsInsecureServer(t *testing.T) {
 	h := newHarness(t, password)
 	code, out := h.run("agent", "connect", "--server", "http://mindmesh.example.com", "--workspace", "acme", "--email", "a@b.c", "--name", "x")

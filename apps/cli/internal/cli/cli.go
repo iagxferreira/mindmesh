@@ -15,6 +15,11 @@ import (
 	"mindmesh.local/shared/credentials"
 )
 
+// Version is the build version, set at link time by the Makefile
+// (-X mindmesh.local/cli/internal/cli.Version=...). It is reported by
+// `mindmesh version` and to MCP peers.
+var Version = "dev"
+
 // Env holds the command's side-effecting dependencies.
 type Env struct {
 	Stdin  io.Reader
@@ -48,6 +53,7 @@ Usage:
   mindmesh agent rotate   AGENT_ID --email EMAIL
   mindmesh agent revoke   AGENT_ID --email EMAIL
   mindmesh mcp            --agent AGENT_ID
+  mindmesh version
 
 Agent commands sign in with your password (prompted, or --password-stdin), act,
 then sign out. Tokens are written to the credentials folder and never printed.
@@ -82,6 +88,9 @@ func run(ctx context.Context, args []string, env Env) error {
 	switch args[0] {
 	case "-h", "--help", "help":
 		return flag.ErrHelp
+	case "version", "--version":
+		fmt.Fprintf(env.Stdout, "mindmesh %s\n", Version)
+		return nil
 	case "mcp":
 		return runMCP(ctx, args[1:], env)
 	case "agent":
