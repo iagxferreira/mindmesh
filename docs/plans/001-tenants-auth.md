@@ -46,9 +46,9 @@ membership, and tenant switching can be introduced later with an explicit migrat
 
 | Agent | Model | Ownership |
 | --- | --- | --- |
-| `desktop-frontend` | `openai/gpt-6.1-sol-fast` | `apps/desktop/`: frontend, Wails bridge, Playwright tests and baselines |
+| `desktop-frontend` | `claude-agent/sonnet` (GPT-6.1 Sol Fast until 2026-12-07) | `apps/desktop/`: frontend, Wails bridge, Playwright tests and baselines |
 | `go-backend` | `claude-agent/sonnet` (available as Sonnet 5.5) | `services/api/`: HTTP API, database, migrations, server tests |
-| `integration-qa` | Inherits coordinator model | `tests/`, `docs/contracts/`, `docs/testing/`: contract and acceptance verification |
+| `integration-qa` | `claude-agent/opus#high` (inherited GPT-6.1 Sol Fast until 2026-12-07) | `tests/`, `docs/contracts/`, `docs/testing/`: contract and acceptance verification |
 
 The coordinator owns root scaffolding, shared configuration, launch decisions,
 and integration fixes spanning ownership boundaries. Agents must request changes
