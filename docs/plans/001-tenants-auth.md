@@ -17,7 +17,9 @@ This is the foundation slice, not the full collaboration-loop MVP.
 | --- | --- |
 | Desktop | Stable Wails release, React, TypeScript; pin versions at foundation setup |
 | Server | Independently runnable Go HTTP API, modular monolith |
+| Backend architecture | Use-case-guided application code with thin HTTP and PostgreSQL adapters |
 | Database | PostgreSQL, SQL migrations; local development through Docker Compose |
+| Database access | Direct pgx and explicit parameterized SQL/transactions; no ORM |
 | Tenant isolation | Application checks plus enforced PostgreSQL row-level security |
 | Repository | Monorepo with a Go workspace linking API, desktop, and shared Go contracts/client |
 | Frontend testing | Playwright behavior and visual-regression tests, plus bridge integration checks |
@@ -186,20 +188,24 @@ Do not replace these checks with SQLite or a mocked repository.
 Keep a small, explicit dependency structure:
 
 ```text
-HTTP handlers -> auth/tenant service -> PostgreSQL repository
-                          |
-                 clock / token generator / password hasher
+HTTP transport -> application use cases -> consumer-owned persistence ports
+                          |                           |
+                 clock / token / hasher        pgx + explicit SQL
 ```
 
 Inject dependencies at the application boundary, use small interfaces only where
 they help testing, and avoid a generic repository framework or DI container.
-Handlers parse/validate/map HTTP errors; services own workflow decisions;
-repositories own SQL and transaction-bound RLS context. Accept `context.Context`
+Handlers parse/validate/map HTTP errors; explicit `RegisterTenant`, `Login`,
+`GetSession`, `Logout`, and `ListFastTrackRequests` use cases own workflow
+decisions. PostgreSQL adapters implement consumer-owned ports and own SQL and
+transaction-bound RLS context. Use cases do not import HTTP/pgx details. Use
+direct pgx queries, not GORM, Ent, or another ORM. No generic persistence or DI
+framework is needed. Accept `context.Context`
 for request cancellation and propagate errors without leaking internal details.
 
 Tests:
 
-- Pure service unit tests with controlled time and narrowly faked dependencies
+- Pure use-case unit tests with controlled time and narrowly faked dependencies
   for expiry, failure handling, and workflow decisions.
 - `httptest` handler tests for validation, auth headers, status/error contracts,
   bounded request bodies, and safe response metadata.

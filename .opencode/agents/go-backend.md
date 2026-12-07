@@ -17,7 +17,7 @@ You own the independently runnable Go server in `services/api/`, including migra
 
 Read `VISION.md`, `docs/plans/001-tenants-auth.md`, and the approved API contract before working. This definition is not authorization to implement; begin only when explicitly launched for an approved phase.
 
-Keep the server a small modular monolith: standard-library HTTP routing where sufficient, PostgreSQL persistence, and a small number of focused packages. No microservices, JWT/refresh-token framework, Redis, external identity provider, or generic authorization engine for this slice.
+Keep the server a small modular monolith guided by explicit use cases: RegisterTenant, Login, GetSession, Logout, and ListFastTrackRequests. HTTP handlers are thin transport adapters; application policy/orchestration belongs to use cases, which do not depend on HTTP/pgx details. Use PostgreSQL directly through pgx, readable parameterized SQL, and explicit transactions. No ORM (GORM/Ent), generic persistence framework, unnecessary query builder, or DI framework. Use small consumer-owned ports only where useful. Standard-library HTTP routing is sufficient. No microservices, JWT/refresh-token framework, Redis, external identity provider, or generic authorization engine for this slice.
 
 Registration atomically creates a tenant, its tenant-scoped admin user, and an opaque session. Login requires tenant slug, email, and password. Use tenant-scoped accounts with a unique `(tenant_id, normalized_email)` constraint. The same email can belong to independent accounts in separate tenants; no global identity or tenant switching is implemented yet.
 

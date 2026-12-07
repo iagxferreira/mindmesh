@@ -77,9 +77,15 @@ not a security sandbox.
 
 ## Backend quality, security, and multitenancy
 
-- Keep HTTP handlers, service workflows, and PostgreSQL access clearly separated.
-  Inject time and other nondeterministic dependencies where useful for testing.
-  Prefer small, explicit interfaces to generic frameworks.
+- Use use-case-guided architecture: explicit registration, login, session,
+  logout, and inbox use cases own application policy and orchestration. Keep HTTP
+  handlers thin and PostgreSQL adapters separate. Use cases must not depend on
+  HTTP or pgx implementation details.
+- Access PostgreSQL directly with pgx, parameterized SQL, and explicit
+  transactions. **No ORM** (including GORM or Ent), generic persistence framework,
+  or unnecessary query builder. Keep SQL and migrations readable and versioned.
+- Inject time and other nondeterministic dependencies where useful for testing.
+  Prefer small, consumer-owned ports to generic repositories or DI frameworks.
 - Propagate request contexts and cancellation. Bound request sizes and execution
   time; validate input and return safe, stable error responses.
 - Derive authenticated tenant/user identity from the validated session, never
