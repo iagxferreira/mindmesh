@@ -71,8 +71,26 @@ the coordinator's live run. This branch still uses foundation shared code by
 default, so its diagnostic findings are expected historical behavior; the
 independent `b393a46` fix evidence below remains valid.
 
-Evidence provenance: the seven live passes and log scan are **coordinator-reported
-scratch-run results**, not independently rerun by QA on the corrected commit.
+Evidence provenance: the seven live passes and log scan above are
+**coordinator-reported scratch-run results**.
+
+### Independent QA rerun of the corrected harness
+
+QA later reran `make acceptance` from corrected harness `19b1113` itself.
+It ran against a real host-run API built from backend branch
+`feat/api-agents-mcp` at `ba414bd`, not `1da6eff`. Database: a fresh disposable
+user-space PostgreSQL 18.7 cluster in a private temp directory, loopback TCP only,
+migrated with the real `mindmesh-api migrate`. The API ran with
+`MINDMESH_REGISTRATION_ENABLED=true` and register/login limits of 1000/minute.
+The unrelated fixture role had CONNECT only.
+
+- `make live-http`: 4/4 passed. `make live-pg`: 3/3 passed. No skips.
+- The API log contained zero occurrences of either fixture password.
+- The cluster and API were stopped afterwards. Nothing ran on shared data.
+
+This independently confirms the harness fix on a later backend commit. The
+same Docker, bridge/native, browser, outage and default-limit rate-probe gaps
+apply.
 No Docker runtime/image, desktop bridge, native Wails app, browser visuals,
 outage checks, or separate default-limit rate probes were validated by this run.
 Those remain pending; raised limiter settings do not prove rate enforcement.
