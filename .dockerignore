@@ -1,0 +1,11 @@
+.git
+.opencode
+.worktrees
+.env
+.env.*
+**/node_modules
+**/dist
+**/build/bin
+**/test-results
+**/playwright-report
+design

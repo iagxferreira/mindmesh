@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+**/node_modules/
+**/dist/
+**/build/bin/
+**/test-results/
+**/playwright-report/
+**/coverage/
+*.test
+*.out
+.DS_Store
+.worktrees/
+go.work.sum
