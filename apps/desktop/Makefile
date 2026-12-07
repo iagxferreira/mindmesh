@@ -43,9 +43,12 @@ frontend-build:
 bindings:
 	$(WAILS) generate module -tags "$(WAILS_TAGS)"
 
+# main.go embeds the built frontend; bridge tests must not require it.
+BRIDGE_SOURCES = $(filter-out main.go,$(wildcard *.go))
+
 test:
-	go test -race app.go *_test.go
-	go vet app.go *_test.go
+	go test -race $(BRIDGE_SOURCES)
+	go vet $(BRIDGE_SOURCES)
 
 test-ui:
 	cd frontend && npm run test:e2e
