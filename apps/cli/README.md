@@ -62,7 +62,9 @@ users can access, and never prints tokens. Never commit or share these files.
 
 `mindmesh mcp --agent <id>` is a stdio MCP server started by your coding agent.
 It connects to `<server>/mcp` with the agent token, lists the server's tools,
-and forwards each call. The token travels only in the HTTP `Authorization`
+and forwards each call. It also preserves initialization instructions and
+forwards prompts when the server advertises them; it does not advertise invented
+prompts or tools. The token travels only in the HTTP `Authorization`
 header, so it never appears in MCP configs or in the agent's model context.
 Diagnostics go to stderr. The bridge refuses redirects and never sends the
 token to another origin.

@@ -74,7 +74,9 @@ func serveBridge(ctx context.Context, server, token string, local mcp.Transport,
 	}
 	defer session.Close()
 
-	bridge := mcp.NewServer(&mcp.Implementation{Name: "mindmesh", Version: Version}, nil)
+	bridge := mcp.NewServer(&mcp.Implementation{Name: "mindmesh", Version: Version}, &mcp.ServerOptions{
+		Instructions: session.InitializeResult().Instructions,
+	})
 	count := 0
 	for tool, err := range session.Tools(ctx, nil) {
 		if err != nil {
@@ -85,6 +87,24 @@ func serveBridge(ctx context.Context, server, token string, local mcp.Transport,
 			continue
 		}
 		count++
+	}
+	// Only discover prompts if advertised; the connection-first API currently
+	// exposes tools only. Prompt metadata is forwarded, never executed locally.
+	if session.InitializeResult().Capabilities.Prompts != nil {
+		for prompt, err := range session.Prompts(ctx, nil) {
+			if err != nil {
+				return fmt.Errorf("list Mindmesh prompts: %w", err)
+			}
+			if prompt == nil || prompt.Name == "" {
+				return errors.New("server returned an invalid prompt")
+			}
+			name := prompt.Name
+			bridge.AddPrompt(prompt, func(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+				params := *req.Params
+				params.Name = name
+				return session.GetPrompt(ctx, &params)
+			})
+		}
 	}
 	fmt.Fprintf(env.Stderr, "mindmesh: bridging %d tool(s) from %s\n", count, server)
 	if err := bridge.Run(ctx, local); err != nil && !errors.Is(err, context.Canceled) {
@@ -110,7 +130,10 @@ func addForwardedTool(bridge *mcp.Server, session *mcp.ClientSession, tool *mcp.
 	}()
 	name := tool.Name
 	bridge.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: req.Params.Arguments})
+		return session.CallTool(ctx, &mcp.CallToolParams{
+			Meta: req.Params.Meta, Name: name, Arguments: req.Params.Arguments,
+			InputResponses: req.Params.InputResponses, RequestState: req.Params.RequestState,
+		})
 	})
 	return nil
 }

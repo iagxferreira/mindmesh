@@ -19,9 +19,22 @@ import (
 
 // fakeMCP serves a whoami tool like the Mindmesh API, behind a bearer check.
 func fakeMCP(t *testing.T, token string) (*httptest.Server, *atomic.Int32) {
-	server := mcp.NewServer(&mcp.Implementation{Name: "fake-mindmesh", Version: "test"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "fake-mindmesh", Version: "test"}, &mcp.ServerOptions{
+		Instructions: "Verify the agent and workspace with whoami. Do not read credentials.",
+	})
+	server.AddPrompt(&mcp.Prompt{
+		Name: "verify", Description: "Verify a named workspace connection",
+		Arguments: []*mcp.PromptArgument{{Name: "workspace", Required: true}},
+	}, func(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+		return &mcp.GetPromptResult{Messages: []*mcp.PromptMessage{{
+			Role: "user", Content: &mcp.TextContent{Text: "Verify identity for " + req.Params.Arguments["workspace"]},
+		}}}, nil
+	})
 	mcp.AddTool(server, &mcp.Tool{Name: "whoami", Description: "Identify the calling agent"},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, api.WhoAmI, error) {
+			if req.Params.Meta["mindmesh/test-correlation"] != "child-session" {
+				t.Error("bridge dropped the caller's tool correlation metadata")
+			}
 			s := testSession()
 			return nil, api.WhoAmI{
 				Agent:  api.WhoAmIAgent{ID: agentID, Name: "Iago's agent", Scopes: []string{"knowledge:read"}, ExpiresAt: s.ExpiresAt},
@@ -64,11 +77,28 @@ func TestBridgeForwardsWhoAmI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got := session.InitializeResult().Instructions; got != "Verify the agent and workspace with whoami. Do not read credentials." {
+		t.Fatalf("lost server instructions: %q", got)
+	}
+	prompts, err := session.ListPrompts(ctx, nil)
+	if err != nil || len(prompts.Prompts) != 1 || prompts.Prompts[0].Name != "verify" {
+		t.Fatalf("lost prompt catalog: %v %+v", err, prompts)
+	}
+	prompt, err := session.GetPrompt(ctx, &mcp.GetPromptParams{Name: "verify", Arguments: map[string]string{"workspace": "acme"}})
+	if err != nil || len(prompt.Messages) != 1 {
+		t.Fatalf("prompt forwarding: %v %+v", err, prompt)
+	}
+	content, ok := prompt.Messages[0].Content.(*mcp.TextContent)
+	if !ok || content.Text != "Verify identity for acme" {
+		t.Fatalf("prompt arguments or result changed: %+v", prompt)
+	}
 	tools, err := session.ListTools(ctx, nil)
 	if err != nil || len(tools.Tools) != 1 || tools.Tools[0].Name != "whoami" {
 		t.Fatalf("tools: %v %+v", err, tools)
 	}
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "whoami"})
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "whoami", Meta: mcp.Meta{"mindmesh/test-correlation": "child-session"},
+	})
 	if err != nil || result.IsError {
 		t.Fatalf("call: %v %+v", err, result)
 	}

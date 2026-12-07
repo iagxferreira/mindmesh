@@ -150,6 +150,12 @@ at startup, re-exposes them over stdio and forwards each tool call with its raw
 arguments and result unchanged. Both sides use the Go SDK, so each speaks a
 correctly negotiated protocol version (a byte-level proxy cannot set the
 per-request protocol headers for clients that negotiate with `initialize`).
-Only tools are bridged in v1. stdout carries only protocol messages;
+Connection guidance extension, approved by the coordinator on 2026-12-07:
+the bridge preserves server `instructions` and, when advertised, re-exposes
+the remote prompt catalog and forwards prompt arguments/results. Tool-call
+metadata and input-response fields are preserved for transport correlation;
+none is accepted as authentication or authorization.
+Resources and server-initiated subscriptions remain deferred.
+stdout carries only protocol messages;
 diagnostics go to stderr without secrets. Redirects are refused, so the token
 is never sent to another origin.
