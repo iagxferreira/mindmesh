@@ -28,10 +28,56 @@ Always retain verbose test output and list skips in acceptance reports.
 Run from `tests/integration`:
 
 ```sh
-GOWORK=off go test -v ./...
-GOWORK=off go vet ./...
+make help
+make test
+make vet
 GOWORK=off go test -race ./...
 ```
+
+`make` defaults to help. `make test` compiles the entire harness but runs **only**
+the local client diagnostic probe, even if live environment variables are set.
+Its success is not live acceptance. Direct `go test ./...` retains the original
+opt-in/skip behavior; report those skips, never present them as passed checks.
+Make targets use `GOWORK=off`, `GOTOOLCHAIN=local`, and `-mod=readonly`, consume pinned dependencies
+(Go may populate its module cache), and never run installs, migrations, service
+startup, baseline acceptance, or cleanup.
+
+Live entry points **fail**, rather than skip, when their configuration is absent:
+
+| Target | Required environment |
+| --- | --- |
+| `make live-http` | `MINDMESH_ACCEPTANCE=isolated`, `MINDMESH_API_URL` |
+| `make live-pg` | HTTP requirements plus `MINDMESH_DB_FIXTURES=allow` and all three role URLs below |
+| `make acceptance` | All HTTP/PG requirements; HTTP then PostgreSQL, serialized even under `make -j` |
+| `make live-rate-login` / `make live-rate-register` | HTTP requirements plus `MINDMESH_RATE_LIMIT_ATTEMPTS=1..1000`; run separately with fresh limiter state |
+
+Go must be available; API/PostgreSQL must already be running and migrated.
+Missing services/invalid URLs fail in the actual test, not as a skip. No `psql`
+or Docker CLI is needed by the pgx-based harness itself. PostgreSQL still must
+exist externally. The Makefile prints missing variable **names**, not secret
+values. `make live-pg` requires the unrelated-role URL even though direct Go
+invocation permits that test to skip.
+
+Coordinator root integration should delegate to:
+
+```sh
+make -C tests/integration acceptance
+```
+
+Do **not** label `make -C tests/integration test` as completed acceptance.
+Rate-limit phases remain separate from `acceptance` because they saturate a
+limiter and require an operator-controlled reset between phases. Browser/native,
+outage, and Docker evidence remain separate as well.
+
+Make entry-point verification (2026-12-07): `make`, `make test`, and `make vet`
+passed locally. Eight negative preflight cases rejected missing opt-in/API URL,
+missing fixture opt-in or each of the three role URLs, missing rate budget,
+and an over-limit budget. Each returned nonzero before any Go test/live request;
+a credential sentinel supplied to those cases did not appear in diagnostics.
+No live HTTP/PostgreSQL run was performed. This QA branch's default shared
+replacement still references foundation code, so diagnostic `FINDING` logs from
+`make test` do not reopen the fixes independently verified against `b393a46`;
+see `review-auth-acceptance.md` for the temporary-modfile fix evidence.
 
 Go is pinned to 1.27.2. The module consumes `mindmesh.local/shared` through
 `replace ... => ../../packages/go`. Coordinator may add this module to root
@@ -56,7 +102,7 @@ into Git, embedding passwords in shell history, or recording environment dumps.
 ```sh
 export MINDMESH_ACCEPTANCE=isolated
 export MINDMESH_API_URL=http://127.0.0.1:8080
-GOWORK=off go test -count=1 -v -run '^TestLive(AuthLifecycle|UnauthenticatedAndStrictJSON|RegistrationRace|PasswordBytesAndWhitespace)$' .
+make live-http
 ```
 
 Normal suite verifies:
@@ -80,9 +126,9 @@ limiter configured to trip within the chosen bounded budget:
 
 ```sh
 export MINDMESH_RATE_LIMIT_ATTEMPTS=30
-GOWORK=off go test -count=1 -v -run '^TestLiveRateLimit$' .
+make live-rate-login
 # Reset only this disposable deployment's limiter before the registration phase.
-GOWORK=off go test -count=1 -v -run '^TestLiveRegistrationRateLimit$' .
+make live-rate-register
 unset MINDMESH_RATE_LIMIT_ATTEMPTS
 ```
 
@@ -111,7 +157,7 @@ different from the role whose RLS behavior is tested.
 ```sh
 export MINDMESH_DB_FIXTURES=allow
 # Supply all three URLs securely in this shell before running.
-GOWORK=off go test -count=1 -v -run '^TestLive(PostgresIsolationAndExpiry|BootstrapPrivileges|UnrelatedRoleDenied)$' .
+make live-pg
 ```
 
 Checks:
