@@ -33,6 +33,8 @@ type Env struct {
 	Getenv func(string) string
 	// Executable returns the path to this binary, for config snippets.
 	Executable func() (string, error)
+	HomeDir    func() (string, error)
+	WorkingDir func() (string, error)
 	Now        func() time.Time
 }
 
@@ -42,6 +44,7 @@ func DefaultEnv() Env {
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
 		Password: promptTerminal, Store: credentials.DefaultStore,
 		Getenv: os.Getenv, Executable: os.Executable, Now: time.Now,
+		HomeDir: os.UserHomeDir, WorkingDir: os.Getwd,
 	}
 }
 
@@ -53,6 +56,7 @@ Usage:
   mindmesh agent rotate   AGENT_ID --email EMAIL
   mindmesh agent revoke   AGENT_ID --email EMAIL
   mindmesh mcp            --agent AGENT_ID
+  mindmesh setup          claude-code|opencode [--project] [--remove]
   mindmesh version
 
 Agent commands sign in with your password (prompted, or --password-stdin), act,
@@ -93,6 +97,8 @@ func run(ctx context.Context, args []string, env Env) error {
 		return nil
 	case "mcp":
 		return runMCP(ctx, args[1:], env)
+	case "setup":
+		return setup(args[1:], env)
 	case "agent":
 		if len(args) < 2 {
 			return fmt.Errorf("%w: missing agent subcommand", errUsage)

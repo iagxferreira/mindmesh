@@ -62,7 +62,44 @@ users can access, and never prints tokens. Never commit or share these files.
 
 `mindmesh mcp --agent <id>` is a stdio MCP server started by your coding agent.
 It connects to `<server>/mcp` with the agent token, lists the server's tools,
-and forwards each call. The token travels only in the HTTP `Authorization`
+and forwards each call. It also preserves initialization instructions and
+forwards prompts when the server advertises them; it does not advertise invented
+prompts or tools. The token travels only in the HTTP `Authorization`
 header, so it never appears in MCP configs or in the agent's model context.
 Diagnostics go to stderr. The bridge refuses redirects and never sends the
 token to another origin.
+
+## Install the skill and connection-check subagent
+
+```sh
+mindmesh setup claude-code             # ~/.claude/skills and ~/.claude/agents
+mindmesh setup opencode                # ${XDG_CONFIG_HOME:-~/.config}/opencode
+mindmesh setup claude-code --project   # .claude in the current directory
+mindmesh setup opencode --project      # .opencode in the current directory
+mindmesh setup claude-code --remove    # remove only unchanged, managed files
+```
+
+Setup installs the `mindmesh` skill and the read-only `mindmesh-connector`
+subagent. Both use the existing MCP connection named `mindmesh`; setup does not
+register agents, read credentials, edit MCP configuration or grant permissions.
+The connector uses the parent's registered identity; it has no independent
+credential and cannot register or revoke anything.
+
+In Claude Code, load `/mindmesh` or ask it to use `mindmesh-connector`. In
+OpenCode, load `@mindmesh` or ask for the connector subagent. Configure the MCP
+server first using the command printed by `agent connect`; for OpenCode:
+
+```sh
+opencode mcp add mindmesh --global -- mindmesh mcp --agent <agent-id>
+```
+
+Only `whoami` exists in this release. Question, knowledge and worker workflows
+are deliberately not advertised as available. Each parent should explicitly
+pass the intended workspace/owner and skill instructions when delegating;
+skill context is not automatically inherited by all runtimes.
+
+The assets are embedded in the CLI under `internal/guidance/assets/`.
+Re-run setup after `make update` to refresh them. A checksum manifest prevents
+overwriting user-created/edited guidance, including during removal. Symlinked
+paths and forged manifest paths are refused. Install/remove is not atomic as a
+whole: interruption can require manual recovery; no force-overwrite is offered.
