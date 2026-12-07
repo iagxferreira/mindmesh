@@ -26,7 +26,7 @@ func NewAgentThrottle(now func() time.Time) usecase.AgentThrottle {
 // mcpEndpoint authenticates and bounds every MCP request before the protocol
 // handler sees it.
 func (s *server) mcpEndpoint() http.Handler {
-	protocol := mcpapi.NewHandler(s.WhoAmI, s.Logger)
+	protocol := mcpapi.NewHandler(s.WhoAmI, s.AgentRequests, s.Logger)
 	failures := newLimiter(failedAgentAuthPerMinute, s.Now)
 	endpoint := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Reserve a failure before any database work and return it once the
