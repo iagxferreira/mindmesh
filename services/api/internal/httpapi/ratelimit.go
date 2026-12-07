@@ -72,10 +72,14 @@ func clientKey(remote string) string {
 func (s *server) limit(l *limiter, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ok, wait := l.allow(clientKey(r.RemoteAddr)); !ok {
-			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
-			writeError(w, http.StatusTooManyRequests, api.CodeRateLimited, "Too many attempts. Try again later.", nil)
+			writeRateLimited(w, wait)
 			return
 		}
 		next(w, r)
 	})
+}
+
+func writeRateLimited(w http.ResponseWriter, wait time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
+	writeError(w, http.StatusTooManyRequests, api.CodeRateLimited, "Too many attempts. Try again later.", nil)
 }

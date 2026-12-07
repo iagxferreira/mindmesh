@@ -25,7 +25,10 @@ type Config struct {
 	Logout   *usecase.Logout
 	Inbox    *usecase.ListFastTrackRequests
 	Agents   Agents
-	Ready    func(context.Context) error
+	// AuthenticateAgent and WhoAmI serve /mcp.
+	AuthenticateAgent *usecase.AuthenticateAgent
+	WhoAmI            *usecase.WhoAmI
+	Ready             func(context.Context) error
 	// Limits are attempts per client address per minute.
 	RegisterLimit int
 	LoginLimit    int
@@ -47,6 +50,7 @@ func New(config Config) http.Handler {
 	mux.HandleFunc("POST /v1/auth/logout", s.logout)
 	mux.HandleFunc("GET /v1/fast-track/requests", s.inbox)
 	s.agentRoutes(mux)
+	mux.Handle("POST /mcp", s.mcpEndpoint())
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

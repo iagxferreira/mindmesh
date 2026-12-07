@@ -138,11 +138,13 @@ func serve(ctx context.Context, env func(string) string) error {
 			Rotate: &usecase.RotateAgentCredential{Sessions: session, Agents: store, Tokens: agentTokens, Now: time.Now},
 			Revoke: &usecase.RevokeAgent{Sessions: session, Agents: store},
 		},
-		Ready:         store.Ready,
-		RegisterLimit: c.registerLimit,
-		LoginLimit:    c.loginLimit,
-		Now:           time.Now,
-		Logger:        logger,
+		AuthenticateAgent: &usecase.AuthenticateAgent{Agents: store, Tokens: agentTokens, Now: time.Now},
+		WhoAmI:            &usecase.WhoAmI{Profiles: store},
+		Ready:             store.Ready,
+		RegisterLimit:     c.registerLimit,
+		LoginLimit:        c.loginLimit,
+		Now:               time.Now,
+		Logger:            logger,
 	})
 	listener, err := net.Listen("tcp", c.address)
 	if err != nil {
