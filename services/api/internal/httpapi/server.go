@@ -61,6 +61,15 @@ func New(config Config) http.Handler {
 		if unrouted(w, r, mux) {
 			return
 		}
+		// Agent management authenticates before inspecting queries, bodies, or
+		// IDs. Use cases still validate the session independently, so callers
+		// outside HTTP cannot bypass authentication.
+		if _, pattern := mux.Handler(r); strings.Contains(pattern, " /v1/agents") {
+			if _, err := s.Session.Execute(r.Context(), bearer(r)); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+		}
 		if r.URL.RawQuery != "" || r.URL.ForceQuery {
 			writeError(w, http.StatusBadRequest, api.CodeValidationError, "Check the submitted fields.", nil)
 			return
