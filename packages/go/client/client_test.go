@@ -31,10 +31,10 @@ func TestServerURLValidation(t *testing.T) {
 }
 
 func TestAuthAndProtectedCalls(t *testing.T) {
-	expires := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	expires := time.Now().UTC().Add(24 * time.Hour)
 	session := api.Session{
-		User:   api.User{ID: "user-a", TenantID: "tenant-a", Name: "Iago", Email: "iago@example.com", Role: "admin"},
-		Tenant: api.Tenant{ID: "tenant-a", Name: "Acme", Slug: "acme"}, ExpiresAt: expires,
+		User:   api.User{ID: "7359953b-97d8-41fd-a0c6-9b02f9b47229", TenantID: "8bc90df0-1d16-46a3-8beb-60d76eb45ec7", Name: "Iago", Email: "iago@example.com", Role: "admin"},
+		Tenant: api.Tenant{ID: "8bc90df0-1d16-46a3-8beb-60d76eb45ec7", Name: "Acme", Slug: "acme"}, ExpiresAt: expires,
 	}
 	calls := map[string]int{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
