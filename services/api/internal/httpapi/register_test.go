@@ -76,7 +76,7 @@ func expectError(t *testing.T, w *httptest.ResponseRecorder, status int, code st
 
 func TestRegisterResponseShape(t *testing.T) {
 	w := call(New(testConfig(&fakeStore{})), "POST", "/v1/auth/register", validBody)
-	want := `{"token":"secret-token","expiresAt":"2026-12-08T12:00:00Z","user":{"id":"u","tenantId":"t","name":"Alex","email":"alex@example.com","role":"admin"},"tenant":{"id":"t","name":"Acme","slug":"acme"}}`
+	want := `{"token":"secret-token","expiresAt":"2026-12-08T12:00:00Z","user":{"id":"u","tenantId":"t","name":"Alex","email":"alex@example.com","role":"admin"},"tenant":{"id":"t","name":"Acme","slug":"acme"},"mustChangePassword":false}`
 	if w.Code != 201 || strings.TrimSpace(w.Body.String()) != want ||
 		w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("%d %s", w.Code, w.Body)

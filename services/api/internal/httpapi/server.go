@@ -4,7 +4,6 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -194,7 +193,7 @@ func (s *server) inbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The use case cannot yet return records; the wire list is always [].
-	writeJSON(w, http.StatusOK, api.InboxResponse{Items: make([]json.RawMessage, len(items))})
+	writeJSON(w, http.StatusOK, api.InboxResponse{Items: make([]api.Request, len(items))})
 }
 
 // protected requires an empty body and returns the bearer token.

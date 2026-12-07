@@ -3,7 +3,6 @@
 package api
 
 import (
-	"encoding/json"
 	"time"
 )
 
@@ -40,6 +39,8 @@ type Session struct {
 	User      User      `json:"user"`
 	Tenant    Tenant    `json:"tenant"`
 	ExpiresAt time.Time `json:"expiresAt"`
+	// MustChangePassword restricts the session until the password is changed.
+	MustChangePassword bool `json:"mustChangePassword"`
 }
 
 type AuthResponse struct {
@@ -47,16 +48,16 @@ type AuthResponse struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 	User      User      `json:"user"`
 	Tenant    Tenant    `json:"tenant"`
+
+	MustChangePassword bool `json:"mustChangePassword"`
 }
 
 func (a AuthResponse) Session() Session {
-	return Session{User: a.User, Tenant: a.Tenant, ExpiresAt: a.ExpiresAt}
+	return Session{User: a.User, Tenant: a.Tenant, ExpiresAt: a.ExpiresAt, MustChangePassword: a.MustChangePassword}
 }
 
-// InboxResponse is empty in the initial slice. Real request payloads are deferred.
-// The desktop should expose a safe empty-state view rather than raw JSON bindings.
 type InboxResponse struct {
-	Items []json.RawMessage `json:"items"`
+	Items []Request `json:"items"`
 }
 
 type ErrorDetail struct {
@@ -85,4 +86,9 @@ const (
 	CodeNotFound             = "NOT_FOUND"
 	CodeMethodNotAllowed     = "METHOD_NOT_ALLOWED"
 	CodeAgentLimitReached    = "AGENT_LIMIT_REACHED"
+	CodeForbidden            = "FORBIDDEN"
+	CodeEmailTaken           = "EMAIL_TAKEN"
+	CodeInvalidInvitation    = "INVALID_INVITATION"
+	CodePasswordChange       = "PASSWORD_CHANGE_REQUIRED"
+	CodeRequestNotOpen       = "REQUEST_NOT_OPEN"
 )
