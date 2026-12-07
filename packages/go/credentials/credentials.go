@@ -94,6 +94,9 @@ func (s Store) Save(m Metadata, token string) error {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return fmt.Errorf("create credentials folder: %w", err)
 		}
+		if err := checkPrivateDir(d); err != nil {
+			return err
+		}
 		if err := os.Chmod(d, 0o700); err != nil {
 			return fmt.Errorf("secure credentials folder: %w", err)
 		}
@@ -178,6 +181,22 @@ func (s Store) Token(m Metadata) (string, error) {
 		return "", errors.New("stored agent token is malformed")
 	}
 	return token, nil
+}
+
+// checkPrivateDir refuses a credentials folder that is a symlink or belongs to
+// another user, so tokens are never written somewhere the user doesn't control.
+func checkPrivateDir(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("inspect credentials folder: %w", err)
+	}
+	if info.Mode()&fs.ModeSymlink != 0 || !info.IsDir() {
+		return fmt.Errorf("credentials folder %s must be a real directory, not a symlink", path)
+	}
+	if !ownedByCurrentUser(info) {
+		return fmt.Errorf("credentials folder %s belongs to another user", path)
+	}
+	return nil
 }
 
 func readPrivate(path string) ([]byte, error) {
