@@ -532,3 +532,119 @@ h2[tabindex="-1"]:focus-visible {
 .registration-main .session-note {
   margin-top: 16px !important;
 }
+.nav-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  background: transparent;
+  color: #afbeb5;
+  font-weight: 400;
+  font-size: 14px;
+  padding: 11px 12px;
+  text-align: left;
+}
+.nav-item[aria-current="page"] {
+  background: #284b3d;
+  color: #fff;
+}
+.nav-item:hover:not(:disabled) {
+  background: #24362e;
+}
+.auth-switch {
+  display: flex;
+  justify-content: center;
+  gap: 22px;
+}
+.members-body {
+  background: #f6f8f7;
+  flex: 1;
+  padding: 24px 36px;
+}
+.members-body .notice {
+  margin: 0 0 18px;
+}
+.members-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.members-columns > div {
+  display: grid;
+  gap: 24px;
+}
+.members-columns section {
+  background: white;
+  border: 1px solid #e3e8e6;
+  border-radius: 8px;
+  padding: 22px;
+}
+.members-columns h2 {
+  font-size: 17px;
+  letter-spacing: 0;
+  margin-bottom: 6px;
+}
+.members-columns p {
+  font-size: 13px;
+}
+.members-columns form {
+  margin-top: 14px;
+}
+.members-columns form button {
+  margin-top: 4px;
+}
+.rows {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.rows li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 0;
+  border-top: 1px solid #e3e8e6;
+}
+.rows li > div {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rows strong {
+  font-weight: 500;
+  font-size: 14px;
+}
+.invite-code {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 16px;
+  background: #eaf4ef;
+  border: 1px solid #c4ddd0;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.invite-code code {
+  background: white;
+  padding: 10px 12px;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+@media (max-width: 1100px) {
+  .members-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 650px) {
+  .workspace-sidebar nav {
+    display: flex !important;
+  }
+}

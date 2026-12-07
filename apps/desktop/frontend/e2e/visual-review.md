@@ -52,3 +52,14 @@ Opened each regenerated PNG:
 No clipping or layout shift seen. Known capture detail, also present in the
 previous baseline: `registration-linux.png` shows the submit button in its hover
 color because the pointer rests there after the preceding navigation click.
+
+## 2026-12-07: members slice
+
+Opened every new or changed PNG.
+- New `join-linux.png`, `change-password-linux.png`, `members-invite-linux.png`
+  (full page; shows a fake test code): labels, hints and actions visible, no
+  clipping.
+- Login and registration baselines: only the links under the submit button
+  changed ("Join with invite code", "Create a workspace", "Back to sign in").
+- `fast-track-empty-linux.png`: navigation items are now buttons; admins see
+  Members.

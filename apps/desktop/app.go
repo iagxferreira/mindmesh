@@ -82,6 +82,12 @@ func (a *App) establish(auth api.AuthResponse) Result {
 	if !validSession(session) || session != auth.Session() {
 		return failure("UNEXPECTED_RESPONSE", "The server returned inconsistent session details. Try signing in again.")
 	}
+	if session.MustChangePassword {
+		// The server blocks every other endpoint until the password changes.
+		a.token = auth.Token
+		a.expiresAt = session.ExpiresAt
+		return Result{Session: &session}
+	}
 	inbox, err := a.client.Inbox(a.ctx, auth.Token)
 	if err != nil {
 		return safeFailure(err)
@@ -122,9 +128,8 @@ func (a *App) Inbox() Result {
 }
 
 func (a *App) refresh() Result {
-	if a.client == nil || a.token == "" || !a.expiresAt.After(time.Now()) {
-		a.clearSession()
-		return failure(api.CodeUnauthenticated, "Your session has expired or is no longer valid. Sign in again.")
+	if !a.signedIn() {
+		return expired()
 	}
 	session, err := a.client.Session(a.ctx, a.token)
 	if err != nil {
@@ -133,6 +138,10 @@ func (a *App) refresh() Result {
 	if !validSession(session) {
 		a.clearSession()
 		return failure(api.CodeUnauthenticated, "Your session could not be verified. Sign in again.")
+	}
+	if session.MustChangePassword {
+		a.expiresAt = session.ExpiresAt
+		return Result{Session: &session}
 	}
 	inbox, err := a.client.Inbox(a.ctx, a.token)
 	if err != nil {
@@ -159,12 +168,29 @@ func (a *App) Logout() Result {
 	return Result{}
 }
 
+// signedIn drops an expired token before anything can use it.
+func (a *App) signedIn() bool {
+	if a.client != nil && a.token != "" && a.expiresAt.After(time.Now()) {
+		return true
+	}
+	a.clearSession()
+	return false
+}
+
+func expired() Result {
+	return failure(api.CodeUnauthenticated, "Your session has expired or is no longer valid. Sign in again.")
+}
+
 func (a *App) clearSession() { a.token = ""; a.expiresAt = time.Time{} }
 
 func (a *App) protectedFailure(err error) Result {
 	result := safeFailure(err)
 	var problem *client.APIError
-	if errors.As(err, &problem) && (problem.Status == 401 || problem.Detail.Code == api.CodeUnauthenticated) {
+	if !errors.As(err, &problem) {
+		return failure("UNAVAILABLE", "Cannot reach the server. A change may or may not have been saved; check before retrying.")
+	}
+	// A wrong current password is also 401, but leaves the session valid.
+	if problem.Detail.Code == api.CodeUnauthenticated || (problem.Status == 401 && problem.Detail.Code != api.CodeInvalidCredentials) {
 		a.clearSession()
 		return failure(api.CodeUnauthenticated, "Your session has expired or is no longer valid. Sign in again.")
 	}
@@ -176,7 +202,7 @@ var slug = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
 func validSession(s api.Session) bool {
 	return canonicalID.MatchString(s.User.ID) && canonicalID.MatchString(s.Tenant.ID) &&
-		s.User.TenantID == s.Tenant.ID && s.User.Role == "admin" &&
+		s.User.TenantID == s.Tenant.ID && (s.User.Role == api.RoleAdmin || s.User.Role == api.RoleMember) &&
 		strings.TrimSpace(s.User.Name) != "" && strings.TrimSpace(s.User.Email) != "" &&
 		strings.TrimSpace(s.Tenant.Name) != "" && len(s.Tenant.Slug) >= 3 &&
 		len(s.Tenant.Slug) <= 63 && slug.MatchString(s.Tenant.Slug) && s.ExpiresAt.After(time.Now())
@@ -198,12 +224,17 @@ func safeFailure(err error) Result {
 			api.CodeUnauthenticated:      "Your session has expired or is no longer valid. Sign in again.",
 			api.CodeRateLimited:          "Too many attempts. Wait a little before trying again.",
 			api.CodeInternalError:        "The server could not complete the request. Try again shortly.",
+			api.CodeForbidden:            "You do not have permission to do that.",
+			api.CodeNotFound:             "That item no longer exists, or you can no longer see it.",
+			api.CodeEmailTaken:           "That email already belongs to a member of this workspace.",
+			api.CodeInvalidInvitation:    "This invite code is not valid for that workspace. It may be used, expired, or revoked. Ask your administrator for a new one.",
+			api.CodePasswordChange:       "Choose a new password to continue.",
 		}
 		if message, ok := messages[problem.Detail.Code]; ok {
 			result := failure(problem.Detail.Code, message)
 			if problem.Detail.Code == api.CodeValidationError || problem.Detail.Code == api.CodeTenantSlugTaken {
 				// Fixed field hints avoid reflecting a compromised server's values/secrets.
-				hints := map[string]string{"tenantName": "Use 1–100 characters.", "tenantSlug": "Use 3–63 lowercase letters, digits, or single hyphens.", "name": "Use 1–100 characters.", "email": "Enter a valid email address.", "password": "Use at least 12 characters, and no more than 128."}
+				hints := map[string]string{"tenantName": "Use 1–100 characters.", "tenantSlug": "Use 3–63 lowercase letters, digits, or single hyphens.", "name": "Use 1–100 characters.", "email": "Enter a valid email address.", "password": "Use at least 12 characters, and no more than 128.", "temporaryPassword": "Use at least 12 characters, and no more than 128.", "newPassword": "Use a different password of 12 to 128 characters.", "currentPassword": "Enter your current password.", "code": "Paste the whole invite code."}
 				result.Problem.Fields = map[string]string{}
 				for field := range problem.Detail.Fields {
 					if hint, ok := hints[field]; ok {
