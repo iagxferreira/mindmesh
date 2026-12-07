@@ -56,7 +56,9 @@ Contract: `docs/contracts/agents-mcp-v1.md`. No new environment variables; run
   slot. Tokens last 90 days and are returned only by create and rotate.
 - `POST /mcp` (agent token): stateless Streamable HTTP, protocol 2026-07-28 or
   2025-11-25, one tool `whoami`. 1 MiB bodies; 120 requests per minute per
-  agent, process-local. Logging out does not disconnect agents; revoke them.
+  agent, process-local. A peer address with 300 failed authentications in a
+  minute gets 429 before any lookup; agents behind one proxy or NAT share that
+  budget. Logging out does not disconnect agents; revoke them.
 - 2026-07-28 requests need the `MCP-Protocol-Version`, `Mcp-Method`, and (for
   tool calls) `Mcp-Name` headers, as the protocol specifies.
 - Cross-origin browser requests get 403. A request arriving on a loopback

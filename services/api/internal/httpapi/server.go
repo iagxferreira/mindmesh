@@ -213,7 +213,10 @@ func bearer(r *http.Request) string {
 // fail maps use case errors to stable codes. Unknown errors are never exposed.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *usecase.ValidationError
+	var limited *usecase.RateLimitedError
 	switch {
+	case errors.As(err, &limited):
+		writeRateLimited(w, limited.Wait)
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusBadRequest, api.CodeValidationError, "Check the submitted fields.", invalid.Fields)
 	case errors.Is(err, usecase.ErrRegistrationDisabled):

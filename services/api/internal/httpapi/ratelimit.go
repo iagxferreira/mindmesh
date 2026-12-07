@@ -50,6 +50,21 @@ func (l *limiter) allow(client string) (bool, time.Duration) {
 	return true, 0
 }
 
+// Admit implements usecase.AgentThrottle.
+func (l *limiter) Admit(agentID string) (bool, time.Duration) { return l.allow(agentID) }
+
+// release returns an attempt that turned out not to count.
+func (l *limiter) release(client string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, known := l.clients[client]; !known {
+		client = "overflow"
+	}
+	if l.clients[client] > 0 {
+		l.clients[client]--
+	}
+}
+
 // clientKey uses the transport peer only; forwarding headers are spoofable.
 // IPv6 clients are grouped by /64.
 func clientKey(remote string) string {

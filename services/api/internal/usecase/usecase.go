@@ -47,6 +47,11 @@ type ValidationError struct{ Fields map[string]string }
 
 func (*ValidationError) Error() string { return "invalid input" }
 
+// RateLimitedError reports when a throttled caller may try again.
+type RateLimitedError struct{ Wait time.Duration }
+
+func (*RateLimitedError) Error() string { return "rate limited" }
+
 // PasswordHasher derives password verifiers.
 type PasswordHasher interface {
 	Hash(ctx context.Context, password string) (string, error)
