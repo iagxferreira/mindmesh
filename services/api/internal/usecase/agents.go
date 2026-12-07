@@ -75,7 +75,7 @@ type CreateAgent struct {
 
 // Execute authenticates, validates, and issues the first credential.
 func (u *CreateAgent) Execute(ctx context.Context, sessionToken string, in CreateAgentInput) (AgentCredential, error) {
-	session, err := u.Sessions.Execute(ctx, sessionToken)
+	session, err := u.Sessions.Active(ctx, sessionToken)
 	if err != nil {
 		return AgentCredential{}, err
 	}
@@ -120,7 +120,7 @@ type ListAgents struct {
 
 // Execute returns only the caller's agents.
 func (u *ListAgents) Execute(ctx context.Context, sessionToken string) ([]Agent, error) {
-	session, err := u.Sessions.Execute(ctx, sessionToken)
+	session, err := u.Sessions.Active(ctx, sessionToken)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +141,7 @@ type RotateAgentCredential struct {
 
 // Execute invalidates the previous token and starts a new lifetime.
 func (u *RotateAgentCredential) Execute(ctx context.Context, sessionToken, agentID string) (AgentCredential, error) {
-	session, err := u.Sessions.Execute(ctx, sessionToken)
+	session, err := u.Sessions.Active(ctx, sessionToken)
 	if err != nil {
 		return AgentCredential{}, err
 	}
@@ -168,7 +168,7 @@ type RevokeAgent struct {
 
 // Execute succeeds only once the deletion has committed.
 func (u *RevokeAgent) Execute(ctx context.Context, sessionToken, agentID string) error {
-	session, err := u.Sessions.Execute(ctx, sessionToken)
+	session, err := u.Sessions.Active(ctx, sessionToken)
 	if err != nil {
 		return err
 	}

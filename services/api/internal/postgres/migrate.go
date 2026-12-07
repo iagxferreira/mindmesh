@@ -130,13 +130,13 @@ func ensureRuntimeRole(ctx context.Context, tx pgx.Tx, password string) error {
 func verifyRoles(ctx context.Context, tx pgx.Tx) error {
 	var unsafe bool
 	err := tx.QueryRow(ctx, `
-		SELECT count(*) <> 5
+		SELECT count(*) <> 7
 			OR bool_or(r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication
 				OR (r.rolcanlogin AND r.rolname <> $1)
 				OR EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid)
 				OR (r.rolname <> $1 AND EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.roleid = r.oid)))
 		FROM pg_roles r
-		WHERE r.rolname IN ($1, 'mindmesh_register', 'mindmesh_lookup', 'mindmesh_session', 'mindmesh_agent')`,
+		WHERE r.rolname IN ($1, 'mindmesh_register', 'mindmesh_lookup', 'mindmesh_session', 'mindmesh_agent', 'mindmesh_join', 'mindmesh_password')`,
 		RuntimeRole).Scan(&unsafe)
 	if err != nil {
 		return err

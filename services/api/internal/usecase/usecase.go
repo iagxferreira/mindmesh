@@ -19,8 +19,9 @@ type User struct{ ID, TenantID, Name, Email, Role string }
 
 // Account is a user together with the tenant that owns it.
 type Account struct {
-	User   User
-	Tenant Tenant
+	User               User
+	Tenant             Tenant
+	MustChangePassword bool
 }
 
 // Session is an authenticated account with its expiry.

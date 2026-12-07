@@ -37,24 +37,42 @@ func (Tokens) Digest(token string) ([]byte, bool) {
 	return sum[:], true
 }
 
-// AgentTokens creates agent credentials: the scanner-friendly prefix followed by
-// 256 random bits. The digest covers the whole token.
+// AgentTokens creates agent credentials. The scanner-friendly prefix is followed
+// by 256 random bits, and the digest covers the whole token.
 type AgentTokens struct{}
 
 // NewToken returns the secret token and its digest.
-func (AgentTokens) NewToken() (string, []byte, error) {
+func (AgentTokens) NewToken() (string, []byte, error) { return prefixed(api.AgentTokenPrefix).new() }
+
+// Digest returns the digest of a well-formed agent token.
+func (AgentTokens) Digest(token string) ([]byte, bool) {
+	return prefixed(api.AgentTokenPrefix).digest(token)
+}
+
+// InviteCodes creates single-use invite codes in the same shape.
+type InviteCodes struct{}
+
+// NewToken returns the secret code and its digest.
+func (InviteCodes) NewToken() (string, []byte, error) { return prefixed(api.InviteCodePrefix).new() }
+
+// Digest returns the digest of a well-formed invite code.
+func (InviteCodes) Digest(code string) ([]byte, bool) {
+	return prefixed(api.InviteCodePrefix).digest(code)
+}
+
+type prefixed string
+
+func (p prefixed) new() (string, []byte, error) {
 	random, _, err := Tokens{}.NewToken()
 	if err != nil {
 		return "", nil, err
 	}
-	token := api.AgentTokenPrefix + random
-	sum := sha256.Sum256([]byte(token))
-	return token, sum[:], nil
+	sum := sha256.Sum256([]byte(string(p) + random))
+	return string(p) + random, sum[:], nil
 }
 
-// Digest returns the digest of a well-formed agent token.
-func (AgentTokens) Digest(token string) ([]byte, bool) {
-	random, found := strings.CutPrefix(token, api.AgentTokenPrefix)
+func (p prefixed) digest(token string) ([]byte, bool) {
+	random, found := strings.CutPrefix(token, string(p))
 	if _, ok := (Tokens{}).Digest(random); !found || !ok {
 		return nil, false
 	}
