@@ -42,7 +42,11 @@ GTK/WebKit unavailable as reported by coordinator; native check blocked.
 
 ## Findings for coordinator-owned shared client
 
-### QA-001 — Medium: logout reports success for an invalid success response
+### QA-001 — Medium, verified fixed: invalid logout success response
+
+Status: **fixed in coordinator commit `b393a46`; independently rechecked
+2026-12-07** against the root shared module using a temporary modfile.
+Original evidence below is retained for traceability.
 
 - Location: `packages/go/client/client.go`, `do` accepts all 2xx and ignores the
   body when output is nil; `Logout` has no endpoint-specific status check.
@@ -55,7 +59,11 @@ GTK/WebKit unavailable as reported by coordinator; native check blocked.
 - Requested fix: validate exact per-endpoint status and logout's empty body;
   reject unexpected 2xx as protocol errors. Owner adds negative tests.
 
-### QA-002 — Medium: incomplete auth/session/inbox JSON is accepted
+### QA-002 — Medium, verified fixed: incomplete auth/session/inbox JSON
+
+Status: **fixed in coordinator commit `b393a46`; independently rechecked
+2026-12-07** against the root shared module using a temporary modfile.
+Original evidence below is retained for traceability.
 
 - Location: `packages/go/client/client.go`, `do` uses `json.Unmarshal` without
   semantic required-field checks; auth/session/inbox return zero-value results
@@ -70,11 +78,52 @@ GTK/WebKit unavailable as reported by coordinator; native check blocked.
   nonempty token, valid expiry and non-null empty inbox; enforce per-endpoint
   status. Bridge should independently fail closed on unusable metadata.
 
-The review probe is deliberately **diagnostic**, not an assertion that the
-client is secure. Its PASS means reproduction executed; read its `FINDING` logs.
-Do not present it as a passing negative security regression test. After fixes,
-coordinator should convert these cases to hard rejection tests in shared code.
-QA does not edit the shared client.
+### Independent fix verification
+
+Read-only review covered root `packages/go/client/client.go`, `validate.go`, and
+`validation_test.go`. Success paths now require per-endpoint status, JSON media
+type, a single JSON value with no unknown fields, and semantic validation.
+Logout requires `204` with an empty response body. Auth/session require canonical
+non-nil UUIDs, matching tenant identity, admin role, nonblank metadata, a valid
+slug, and future expiry; auth additionally requires a printable nonempty token.
+Inbox requires a non-null empty array. Typed API methods return zero results on
+failure rather than partially decoded secrets/metadata.
+
+Executed from `tests/integration`, without changing committed module files:
+
+```sh
+mkdir -p /tmp/opencode/mindmesh-qa-b393a46
+cp go.mod /tmp/opencode/mindmesh-qa-b393a46/acceptance.mod
+cp go.sum /tmp/opencode/mindmesh-qa-b393a46/acceptance.sum
+GOWORK=off go mod edit \
+  -modfile=/tmp/opencode/mindmesh-qa-b393a46/acceptance.mod \
+  -replace=mindmesh.local/shared=/home/iago/workspace/mindmesh/packages/go
+GOWORK=off go test -count=1 -v \
+  -modfile=/tmp/opencode/mindmesh-qa-b393a46/acceptance.mod \
+  -run '^TestReviewSharedClientResponseAcceptance$' .
+GOWORK=off go test -count=1 -race \
+  -modfile=/tmp/opencode/mindmesh-qa-b393a46/acceptance.mod \
+  mindmesh.local/shared/client
+GOWORK=off go vet \
+  -modfile=/tmp/opencode/mindmesh-qa-b393a46/acceptance.mod \
+  mindmesh.local/shared/client
+```
+
+Results: all four independent original reproduction cases logged **“shared
+client rejected unexpected response”**, with no `FINDING` logs. Shared-client
+tests under the race detector and vet passed. Owner hard-assertion tests now
+cover unexpected statuses, incomplete/invalid metadata, null/nonempty inbox,
+trailing/unknown JSON, and non-JSON success. No regression was observed in this
+focused verification.
+
+The QA probe remains **diagnostic**, not a hard security regression assertion:
+its PASS alone is insufficient; the observed rejection logs and reviewed owner
+assertions are the evidence here. This QA branch still points at the original
+foundation shared module by default until coordinator integration. Re-running
+without the temporary replacement does **not** test `b393a46`.
+No shared source, committed `go.mod`, or other agents' work was modified.
+Live API/PostgreSQL, bridge, browser/native, and Docker checks remain blocked or
+pending exactly as listed above.
 
 ## Risks / review questions
 
@@ -104,4 +153,4 @@ QA does not edit the shared client.
 - [ ] Real Go bridge, Playwright behavior and visual baselines reviewed.
 - [ ] Native smoke completed on supported GUI host.
 - [ ] Docker/readiness/migration isolation and outage checks executed.
-- [ ] Findings resolved or accepted explicitly by coordinator.
+- [x] QA-001 and QA-002 fixed and independently rechecked against `b393a46`.
