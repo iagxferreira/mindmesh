@@ -5,13 +5,16 @@ export GOTOOLCHAIN := local
 HTTP_TESTS := ^TestLive(AuthLifecycle|UnauthenticatedAndStrictJSON|RegistrationRace|PasswordBytesAndWhitespace)$$
 PG_TESTS := ^TestLive(PostgresIsolationAndExpiry|BootstrapPrivileges|UnrelatedRoleDenied)$$
 
-.PHONY: help test vet acceptance live-http live-pg live-rate-login live-rate-register check-go check-http-env check-pg-env check-rate-env
+.PHONY: help test vet race acceptance live-agents live-cli live-http live-pg live-rate-login live-rate-register check-go check-http-env check-pg-env check-cli-env check-rate-env
 
 help:
 	@printf '%s\n' \
 		'test               Compile harness; run local client diagnostics only (NOT live acceptance).' \
 		'vet                Vet this module independently with GOWORK=off.' \
-		'acceptance         Require all HTTP/PG prerequisites, then run HTTP followed by PG.' \
+		'race               Compile harness; race-check local diagnostics only.' \
+		'acceptance         Require HTTP/PG prerequisites; run HTTP, PG, then agents/MCP.' \
+		'live-agents        Same isolated API/PG prerequisites; includes per-agent limiter probes.' \
+		'live-cli           Additionally require MINDMESH_CLI_BINARY (absolute executable).' \
 		'live-http          Require isolated opt-in and API URL; run normal live HTTP checks.' \
 		'live-pg            Additionally require fixture opt-in and all three DB role URLs.' \
 		'live-rate-login    Separate disruptive login limiter probe; explicit attempt budget.' \
@@ -27,6 +30,10 @@ test: check-go
 
 vet: check-go
 	GOWORK=off $(GO) vet -mod=readonly ./...
+
+race: check-go
+	@printf '%s\n' 'LOCAL DIAGNOSTICS ONLY: live acceptance is NOT executed.'
+	GOWORK=off $(GO) test -mod=readonly -count=1 -race -v -run '^TestReviewSharedClientResponseAcceptance$$' .
 
 check-http-env: check-go
 	@test "$${MINDMESH_ACCEPTANCE:-}" = isolated || { printf '%s\n' 'ERROR: MINDMESH_ACCEPTANCE=isolated is required; use only a disposable deployment.' >&2; exit 1; }
@@ -44,11 +51,23 @@ live-http: check-http-env
 live-pg: check-pg-env
 	GOWORK=off $(GO) test -mod=readonly -count=1 -v -run '$(PG_TESTS)' .
 
+live-agents: check-pg-env
+	GOWORK=off $(GO) test -mod=readonly -count=1 -race -v -run '^TestLiveAgents$$' .
+
+check-cli-env: check-pg-env
+	@test -n "$${MINDMESH_CLI_BINARY:-}" || { printf '%s\n' 'ERROR: MINDMESH_CLI_BINARY is required; build the CLI explicitly.' >&2; exit 1; }
+	@case "$$MINDMESH_CLI_BINARY" in /*) ;; *) printf '%s\n' 'ERROR: MINDMESH_CLI_BINARY must be an absolute path.' >&2; exit 1;; esac
+	@test -f "$$MINDMESH_CLI_BINARY" && test -x "$$MINDMESH_CLI_BINARY" || { printf '%s\n' 'ERROR: MINDMESH_CLI_BINARY must name an existing executable file.' >&2; exit 1; }
+
+live-cli: check-cli-env
+	GOWORK=off $(GO) test -mod=readonly -count=1 -race -v -run '^TestLiveCLI$$' .
+
 # Recursive calls deliberately serialize phases even with make -j. Validate all
 # configuration before the HTTP phase creates fixtures; do not start services.
 acceptance: check-pg-env
 	+$(MAKE) live-http
 	+$(MAKE) live-pg
+	+$(MAKE) live-agents
 
 check-rate-env: check-http-env
 	@case "$${MINDMESH_RATE_LIMIT_ATTEMPTS:-}" in ''|*[!0-9]*) printf '%s\n' 'ERROR: MINDMESH_RATE_LIMIT_ATTEMPTS must be an explicit integer 1..1000.' >&2; exit 1;; esac; \
