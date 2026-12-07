@@ -115,6 +115,33 @@ func TestRejectsSymlinkedToken(t *testing.T) {
 	}
 }
 
+func TestSaveRejectsSymlinkedFolders(t *testing.T) {
+	for _, which := range []string{"root", "workspace"} {
+		t.Run(which, func(t *testing.T) {
+			base := t.TempDir()
+			target := t.TempDir()
+			s := Store{Root: filepath.Join(base, "credentials")}
+			link := s.Root
+			if which == "workspace" {
+				if err := os.MkdirAll(s.Root, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				link = filepath.Join(s.Root, "acme")
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Save(metadata(), token); err == nil {
+				t.Fatal("wrote credentials through a symlinked folder")
+			}
+			entries, _ := os.ReadDir(target)
+			if len(entries) != 0 {
+				t.Fatalf("files written to the symlink target: %v", entries)
+			}
+		})
+	}
+}
+
 func TestFindRejectsRelocatedMetadata(t *testing.T) {
 	s := Store{Root: t.TempDir()}
 	if err := s.Save(metadata(), token); err != nil {
