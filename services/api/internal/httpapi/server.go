@@ -17,6 +17,12 @@ import (
 
 const requestTimeout = 10 * time.Second
 
+// Transport-level codes outside the shared auth contract.
+const (
+	codeNotFound         = "NOT_FOUND"
+	codeMethodNotAllowed = "METHOD_NOT_ALLOWED"
+)
+
 // Config wires the use cases into the transport.
 type Config struct {
 	Register *usecase.RegisterTenant
@@ -52,6 +58,9 @@ func New(config Config) http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
 		r = r.WithContext(ctx)
+		if unrouted(w, r, mux) {
+			return
+		}
 		if r.URL.RawQuery != "" || r.URL.ForceQuery {
 			writeError(w, http.StatusBadRequest, api.CodeValidationError, "Check the submitted fields.", nil)
 			return
@@ -59,6 +68,37 @@ func New(config Config) http.Handler {
 		mux.ServeHTTP(w, r)
 	})
 }
+
+// unrouted replaces the mux's plain-text 404 and 405 with the JSON envelope.
+func unrouted(w http.ResponseWriter, r *http.Request, mux *http.ServeMux) bool {
+	handler, pattern := mux.Handler(r)
+	if pattern != "" {
+		return false
+	}
+	// Run the mux's own fallback to learn its status and allowed methods.
+	probe := &statusProbe{header: http.Header{}}
+	handler.ServeHTTP(probe, r)
+	switch probe.status {
+	case http.StatusNotFound:
+		writeError(w, probe.status, codeNotFound, "Not found.", nil)
+	case http.StatusMethodNotAllowed:
+		w.Header().Set("Allow", probe.header.Get("Allow"))
+		writeError(w, probe.status, codeMethodNotAllowed, "Method not allowed.", nil)
+	default:
+		return false // for example a path-cleaning redirect
+	}
+	return true
+}
+
+// statusProbe records a response's status and headers and discards its body.
+type statusProbe struct {
+	header http.Header
+	status int
+}
+
+func (p *statusProbe) Header() http.Header         { return p.header }
+func (p *statusProbe) WriteHeader(status int)      { p.status = status }
+func (p *statusProbe) Write(b []byte) (int, error) { return len(b), nil }
 
 func (s *server) health(w http.ResponseWriter, r *http.Request) {
 	if !emptyBody(w, r) {
