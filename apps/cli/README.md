@@ -93,10 +93,10 @@ server first using the command printed by `agent connect`; for OpenCode:
 opencode mcp add mindmesh --global -- mindmesh mcp --agent <agent-id>
 ```
 
-Only `whoami` exists in this release. Question, knowledge and worker workflows
-are deliberately not advertised as available. Each parent should explicitly
-pass the intended workspace/owner and skill instructions when delegating;
-skill context is not automatically inherited by all runtimes.
+The skill covers verifying the connection and asking teammates
+(`list_teammates`, `ask_teammate`, `get_request`); knowledge and worker
+workflows are not available. Each parent should pass the intended workspace,
+owner and skill instructions when delegating.
 
 The assets are embedded in the CLI under `internal/guidance/assets/`.
 Re-run setup after `make update` to refresh them. A checksum manifest prevents

@@ -34,7 +34,7 @@ func TestSetupLocationsAndRemoval(t *testing.T) {
 				root = filepath.Join(cwd, dir)
 			}
 			code, output := h.run(args...)
-			if code != 0 || !strings.Contains(output, "Only whoami is available") {
+			if code != 0 || !strings.Contains(output, "knowledge tools are not available") {
 				t.Fatalf("setup: exit %d %s", code, output)
 			}
 			file := filepath.Join(root, "skills", "mindmesh", "SKILL.md")
