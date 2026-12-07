@@ -3,6 +3,9 @@ async function connect(page: Page) {
   await page.goto("/");
   await page.getByLabel("Server URL").fill("https://mindmesh.example.com");
   await page.getByRole("button", { name: "Connect to server" }).click();
+  await page
+    .getByRole("button", { name: "Create a workspace", exact: true })
+    .click();
 }
 async function fill(page: Page) {
   await page
@@ -23,15 +26,20 @@ test("registration returns verified workspace metadata; password is cleared", as
   await connect(page);
   await fill(page);
   await page.getByRole("button", { name: "Create workspace" }).click();
-  await expect(page.getByRole("status")).toContainText("inbox verified");
   await expect(
-    page.getByText("Welcome to Example workspace, Alex Example."),
+    page.getByRole("heading", { name: "Fast Track", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Session and empty inbox verified"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Your inbox is clear" }),
   ).toBeVisible();
   expect(
     await page.evaluate(() => [localStorage.length, sessionStorage.length]),
   ).toEqual([0, 0]);
 });
-test("duplicate slug and validation errors retain safe fields, not passwords", async ({
+test("duplicate slug visual retains safe fields, not passwords", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -50,6 +58,27 @@ test("duplicate slug and validation errors retain safe fields, not passwords", a
   );
   await expect(page).toHaveScreenshot("registration-duplicate.png");
 });
+for (const code of [
+  "VALIDATION_ERROR",
+  "REGISTRATION_DISABLED",
+  "UNAVAILABLE",
+]) {
+  test(`registration ${code} is actionable and never authenticates`, async ({
+    page,
+  }) => {
+    await page.addInitScript((code) => {
+      window.__fixture = { authError: code };
+    }, code);
+    await connect(page);
+    await fill(page);
+    await page.getByRole("button", { name: "Create workspace" }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByLabel("Password", { exact: true })).toHaveValue("");
+    await expect(
+      page.getByRole("heading", { name: "Fast Track", exact: true }),
+    ).toHaveCount(0);
+  });
+}
 test("registration loading prevents repeated submission", async ({ page }) => {
   await page.addInitScript(() => {
     window.__fixture = { delay: 600 };

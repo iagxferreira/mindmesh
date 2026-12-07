@@ -6,9 +6,11 @@ export default function AuthForm({
   pending,
   problem,
   submit,
+  register,
 }: {
   pending: boolean;
   problem?: Problem;
+  register: boolean;
   submit: (input: api.RegisterRequest) => Promise<void>;
 }) {
   const form = useRef<HTMLFormElement>(null);
@@ -27,11 +29,18 @@ export default function AuthForm({
     input.password = "";
   }
   const fields = [
-    ["tenantName", "Workspace name", "text", "organization"],
+    ...(register
+      ? [["tenantName", "Workspace name", "text", "organization"]]
+      : []),
     ["tenantSlug", "Workspace slug", "text", "off"],
-    ["name", "Your name", "text", "name"],
+    ...(register ? [["name", "Your name", "text", "name"]] : []),
     ["email", "Email address", "email", "email"],
-    ["password", "Password", "password", "new-password"],
+    [
+      "password",
+      "Password",
+      "password",
+      register ? "new-password" : "current-password",
+    ],
   ];
   return (
     <form ref={form} onSubmit={onSubmit} aria-busy={pending}>
@@ -77,7 +86,13 @@ export default function AuthForm({
         </div>
       ))}
       <button disabled={pending}>
-        {pending ? "Creating workspace…" : "Create workspace →"}
+        {pending
+          ? register
+            ? "Creating workspace…"
+            : "Signing in…"
+          : register
+            ? "Create workspace →"
+            : "Sign in →"}
       </button>
     </form>
   );

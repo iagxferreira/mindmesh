@@ -7,6 +7,10 @@ declare global {
       delay?: number;
       missing?: boolean;
       authError?: string;
+      inboxError?: string;
+      logoutError?: boolean;
+      expiresSoon?: boolean;
+      invalidSession?: boolean;
     };
   }
 }
@@ -26,11 +30,58 @@ export const session: Session = {
   expiresAt: "2099-01-01T00:00:00Z",
 };
 if (!window.__fixture?.missing) {
+  let authenticated = false;
+  const wait = () =>
+    new Promise((resolve) => setTimeout(resolve, window.__fixture?.delay || 0));
+  const denied = () => ({
+    problem: {
+      code: "UNAUTHENTICATED",
+      message: "Your session has expired or is no longer valid. Sign in again.",
+    },
+  });
+  const authenticate = async () => {
+    await wait();
+    const code = window.__fixture?.authError;
+    if (code) {
+      const messages: Record<string, string> = {
+        TENANT_SLUG_TAKEN:
+          "This workspace slug is already in use. Choose another slug or sign in.",
+        INVALID_CREDENTIALS: "Workspace, email, or password is incorrect.",
+        REGISTRATION_DISABLED:
+          "Workspace registration is disabled on this server. Ask your administrator for access.",
+        VALIDATION_ERROR: "Check the highlighted fields and try again.",
+        UNAUTHENTICATED:
+          "Your session has expired or is no longer valid. Sign in again.",
+        UNAVAILABLE:
+          "Cannot complete the request. Check your connection and server, then retry.",
+        RATE_LIMITED: "Too many attempts. Wait a little before trying again.",
+      };
+      return {
+        problem: {
+          code,
+          message: messages[code],
+          fields:
+            code === "TENANT_SLUG_TAKEN" || code === "VALIDATION_ERROR"
+              ? { tenantSlug: "Use another workspace slug." }
+              : undefined,
+        },
+      };
+    }
+    if (window.__fixture?.invalidSession) return { session: undefined };
+    authenticated = true;
+    return {
+      session: {
+        ...session,
+        expiresAt: window.__fixture?.expiresSoon
+          ? new Date(Date.now() + 1500).toISOString()
+          : session.expiresAt,
+      },
+    };
+  };
   const adapter: Bridge = {
     async SetServer() {
-      await new Promise((resolve) =>
-        setTimeout(resolve, window.__fixture?.delay || 0),
-      );
+      authenticated = false;
+      await wait();
       return window.__fixture?.error
         ? {
             problem: {
@@ -41,23 +92,42 @@ if (!window.__fixture?.missing) {
           }
         : {};
     },
-    async Register() {
-      await new Promise((resolve) =>
-        setTimeout(resolve, window.__fixture?.delay || 0),
-      );
-      const code = window.__fixture?.authError;
-      if (code)
+    Register: authenticate,
+    Login: authenticate,
+    async Session() {
+      return authenticated ? { session } : denied();
+    },
+    async Inbox() {
+      await wait();
+      if (
+        !authenticated ||
+        window.__fixture?.inboxError === "UNAUTHENTICATED"
+      ) {
+        authenticated = false;
+        return denied();
+      }
+      if (window.__fixture?.inboxError)
         return {
           problem: {
-            code,
+            code: "UNAVAILABLE",
             message:
-              code === "TENANT_SLUG_TAKEN"
-                ? "This workspace slug is already in use. Choose another slug or sign in."
-                : "Check the highlighted fields and try again.",
-            fields: { tenantSlug: "Use another workspace slug." },
+              "Cannot refresh your inbox. Check the connection and retry.",
           },
         };
       return { session };
+    },
+    async Logout() {
+      authenticated = false;
+      await wait();
+      return window.__fixture?.logoutError
+        ? {
+            problem: {
+              code: "REVOCATION_UNCONFIRMED",
+              message:
+                "You are signed out on this device, but server revocation was not confirmed. The server session may remain valid until it expires.",
+            },
+          }
+        : {};
     },
   };
   window.go = { main: { App: adapter } };

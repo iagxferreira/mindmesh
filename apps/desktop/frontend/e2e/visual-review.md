@@ -1,0 +1,38 @@
+# Visual baseline review
+
+Implementation-agent review, 2026-12-07. Independent QA/user approval remains
+separate. Opened every PNG using the image reader, not just snapshot assertions.
+
+Environment: Playwright 1.65.2, Chromium revision 1255 / 159.0.8154.6, Linux,
+1440×960, scale 1, bundled Geist 5.2.8, en-US, UTC, light/reduced-motion.
+No dynamic time strings or fake request records are rendered.
+
+Reviewed baselines:
+- `shell.spec.ts-snapshots/server-linux.png`: split dark-green identity and white
+  form panel; readable server hint and keyboard-focused heading without extra
+  decorative focus rectangle.
+- `registration.spec.ts-snapshots/registration-linux.png`: newly designed matching
+  form (not an existing Pencil registration design), all labels/hints/actions
+  and footer fit at the desktop viewport.
+- `registration.spec.ts-snapshots/registration-duplicate-linux.png`: safe error
+  summary, field-specific slug error, retained safe values, cleared password.
+  Tightened registration spacing after first review to keep actions visible.
+- `auth.spec.ts-snapshots/login-linux.png`: explicit workspace slug, clear server
+  change action, transient-session explanation, no fake remember-me/reset links.
+- `auth.spec.ts-snapshots/login-invalid-linux.png`: generic non-enumerating error,
+  intact labels and empty password, recoverable action.
+- `auth.spec.ts-snapshots/login-pending-linux.png`: empty password, disabled inputs
+  and actions, clearly labeled pending submit.
+- `auth.spec.ts-snapshots/fast-track-empty-linux.png`: real fixture workspace/user
+  metadata, zero inbox, honest first-slice limitations, no demo requests or dead
+  worker/knowledge/settings controls.
+
+Compared the original Pencil Login, Desktop Inbox and Quick Reply frames via
+Pencil MCP. Preserved the neutral/green palette, Geist, split login layout,
+dark workspace sidebar and quiet inbox header. Omitted native-looking fake window
+controls and unsupported Fast Track reply UI. No clipping/overlap found in the
+final reviewed images. Small windows may scroll; controls remain in document flow.
+
+Regenerate only intentionally:
+`npm run test:e2e -- --update-snapshots`, then open/review each changed PNG and
+record why it changed. Normal `make test-ui` and `make test-visual` never update.

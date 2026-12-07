@@ -7,6 +7,10 @@ export type Result = { problem?: main.Result["problem"]; session?: Session };
 export type Bridge = {
   SetServer: (...args: Parameters<typeof Actions.SetServer>) => Promise<Result>;
   Register: (...args: Parameters<typeof Actions.Register>) => Promise<Result>;
+  Login: (...args: Parameters<typeof Actions.Login>) => Promise<Result>;
+  Session: () => Promise<Result>;
+  Inbox: () => Promise<Result>;
+  Logout: () => Promise<Result>;
 };
 declare global {
   interface Window {

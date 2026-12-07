@@ -14,10 +14,11 @@ import (
 
 // App exposes actions, never the HTTP client or authentication secrets.
 type App struct {
-	mu     sync.Mutex
-	ctx    context.Context
-	client *client.Client
-	token  string
+	mu        sync.Mutex
+	ctx       context.Context
+	client    *client.Client
+	token     string
+	expiresAt time.Time
 }
 
 type Problem struct {
@@ -39,6 +40,7 @@ func (a *App) SetServer(serverURL string) Result {
 	defer a.mu.Unlock()
 	a.client = nil
 	a.token = ""
+	a.expiresAt = time.Time{}
 	c, err := client.New(serverURL)
 	if err != nil {
 		return Result{Problem: &Problem{Code: "SERVER_URL", Message: "Use an HTTPS server URL, or HTTP on localhost for development.", Fields: map[string]string{"serverURL": "Enter a server URL without credentials, query, or fragment."}}}
@@ -53,7 +55,7 @@ func (a *App) SetServer(serverURL string) Result {
 func (a *App) Register(input api.RegisterRequest) Result {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.token = ""
+	a.clearSession()
 	if a.client == nil {
 		return failure("SERVER_REQUIRED", "Connect to a server before creating a workspace.")
 	}
@@ -88,7 +90,85 @@ func (a *App) establish(auth api.AuthResponse) Result {
 		return failure("UNEXPECTED_RESPONSE", "This server returned an unsupported inbox response. Check the server version.")
 	}
 	a.token = auth.Token
+	a.expiresAt = session.ExpiresAt
 	return Result{Session: &session}
+}
+
+func (a *App) Login(input api.LoginRequest) Result {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.clearSession()
+	if a.client == nil {
+		return failure("SERVER_REQUIRED", "Connect to a server before signing in.")
+	}
+	auth, err := a.client.Login(a.ctx, input)
+	if err != nil {
+		return safeFailure(err)
+	}
+	return a.establish(auth)
+}
+
+func (a *App) Session() Result {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.refresh()
+}
+
+// Inbox returns validated safe metadata, never raw future/unknown item payloads.
+func (a *App) Inbox() Result {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.refresh()
+}
+
+func (a *App) refresh() Result {
+	if a.client == nil || a.token == "" || !a.expiresAt.After(time.Now()) {
+		a.clearSession()
+		return failure(api.CodeUnauthenticated, "Your session has expired or is no longer valid. Sign in again.")
+	}
+	session, err := a.client.Session(a.ctx, a.token)
+	if err != nil {
+		return a.protectedFailure(err)
+	}
+	if !validSession(session) {
+		a.clearSession()
+		return failure(api.CodeUnauthenticated, "Your session could not be verified. Sign in again.")
+	}
+	inbox, err := a.client.Inbox(a.ctx, a.token)
+	if err != nil {
+		return a.protectedFailure(err)
+	}
+	if inbox.Items == nil || len(inbox.Items) != 0 {
+		return failure("UNEXPECTED_RESPONSE", "This server returned an unsupported inbox response. Check the server version.")
+	}
+	a.expiresAt = session.ExpiresAt
+	return Result{Session: &session}
+}
+
+func (a *App) Logout() Result {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	token := a.token
+	a.clearSession() // Clear even if revocation times out or fails.
+	if token == "" || a.client == nil {
+		return Result{}
+	}
+	if err := a.client.Logout(a.ctx, token); err != nil {
+		return failure("REVOCATION_UNCONFIRMED", "You are signed out on this device, but server revocation was not confirmed. The server session may remain valid until it expires.")
+	}
+	return Result{}
+}
+
+func (a *App) clearSession() { a.token = ""; a.expiresAt = time.Time{} }
+
+func (a *App) protectedFailure(err error) Result {
+	result := safeFailure(err)
+	var problem *client.APIError
+	if errors.As(err, &problem) && (problem.Status == 401 || problem.Detail.Code == api.CodeUnauthenticated) {
+		a.clearSession()
+		return failure(api.CodeUnauthenticated, "Your session has expired or is no longer valid. Sign in again.")
+	}
+	return result
 }
 
 var canonicalID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

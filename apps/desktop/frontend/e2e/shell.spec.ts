@@ -4,6 +4,9 @@ test("keyboard server selection and loading", async ({ page }) => {
     window.__fixture = { delay: 400 };
   });
   await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Connect to your workspace" }),
+  ).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("Server URL")).toBeFocused();
   await page.keyboard.type("https://mindmesh.example.com");
@@ -12,7 +15,7 @@ test("keyboard server selection and loading", async ({ page }) => {
     page.getByRole("button", { name: "Connecting…" }),
   ).toBeDisabled();
   await expect(
-    page.getByRole("heading", { name: "Create your workspace" }),
+    page.getByRole("heading", { name: "Welcome back" }),
   ).toBeVisible();
 });
 test("server failure is actionable and focused", async ({ page }) => {

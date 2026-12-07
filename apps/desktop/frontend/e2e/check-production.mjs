@@ -6,3 +6,7 @@ for (const file of await readdir("dist/assets")) {
     throw new Error("Test adapter leaked into production");
 }
 console.log("Production bundle excludes test adapter.");
+const models = await readFile("wailsjs/go/models.ts", "utf8");
+if (/\bAuthResponse\b|\btoken\s*:/.test(models))
+  throw new Error("Secret transport model exposed through bindings");
+console.log("Generated bindings expose no token/AuthResponse.");
