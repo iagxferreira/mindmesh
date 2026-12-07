@@ -47,6 +47,7 @@ Usage:
   mindmesh agent list     --server URL --workspace SLUG --email EMAIL
   mindmesh agent rotate   AGENT_ID --email EMAIL
   mindmesh agent revoke   AGENT_ID --email EMAIL
+  mindmesh mcp            --agent AGENT_ID
 
 Agent commands sign in with your password (prompted, or --password-stdin), act,
 then sign out. Tokens are written to the credentials folder and never printed.
@@ -81,6 +82,8 @@ func run(ctx context.Context, args []string, env Env) error {
 	switch args[0] {
 	case "-h", "--help", "help":
 		return flag.ErrHelp
+	case "mcp":
+		return runMCP(ctx, args[1:], env)
 	case "agent":
 		if len(args) < 2 {
 			return fmt.Errorf("%w: missing agent subcommand", errUsage)
