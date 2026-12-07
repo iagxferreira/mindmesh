@@ -1,7 +1,7 @@
 ---
 description: Implements the Go API for tenant registration and secure tenant-scoped authentication
 mode: subagent
-model: claude-agent/sonnet
+model: openai/gpt-6.1-sol-fast
 permissions:
   - action: subagent
     resource: "*"

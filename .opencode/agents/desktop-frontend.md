@@ -1,7 +1,7 @@
 ---
 description: Builds the Mindmesh Wails desktop registration, login, and Fast Track frontend
 mode: subagent
-model: claude-agent/sonnet
+model: openai/gpt-6.1-sol-fast
 permissions:
   - action: subagent
     resource: "*"

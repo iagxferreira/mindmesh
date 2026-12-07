@@ -46,9 +46,13 @@ membership, and tenant switching can be introduced later with an explicit migrat
 
 | Agent | Model | Ownership |
 | --- | --- | --- |
-| `desktop-frontend` | `claude-agent/sonnet` (GPT-6.1 Sol Fast until 2026-12-07) | `apps/desktop/`: frontend, Wails bridge, Playwright tests and baselines |
-| `go-backend` | `claude-agent/sonnet` (available as Sonnet 5.5) | `services/api/`: HTTP API, database, migrations, server tests |
-| `integration-qa` | `claude-agent/opus#high` (inherited GPT-6.1 Sol Fast until 2026-12-07) | `tests/`, `docs/contracts/`, `docs/testing/`: contract and acceptance verification |
+| `desktop-frontend` | `openai/gpt-6.1-sol-fast` | `apps/desktop/`: frontend, Wails bridge, Playwright tests and baselines |
+| `go-backend` | `openai/gpt-6.1-sol-fast` | `services/api/`: HTTP API, database, migrations, server tests |
+| `integration-qa` | `openai/gpt-6.1-sol-fast` | `tests/`, `docs/contracts/`, `docs/testing/`: contract and acceptance verification |
+
+Quota update, 2026-12-07: Claude reached its limit. All three agent definitions
+and existing sessions now use GPT-6.1 Sol Fast. Backend hardening and acceptance
+test work resumed in their existing worktrees; the completed desktop stays idle.
 
 The coordinator owns root scaffolding, shared configuration, launch decisions,
 and integration fixes spanning ownership boundaries. Agents must request changes
