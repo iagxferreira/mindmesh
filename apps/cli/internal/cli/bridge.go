@@ -80,16 +80,38 @@ func serveBridge(ctx context.Context, server, token string, local mcp.Transport,
 		if err != nil {
 			return fmt.Errorf("list Mindmesh tools: %w", err)
 		}
-		name := tool.Name
-		bridge.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: req.Params.Arguments})
-		})
+		if err := addForwardedTool(bridge, session, tool); err != nil {
+			fmt.Fprintf(env.Stderr, "mindmesh: skipping tool %q from the server: %v\n", clean(tool.Name), err)
+			continue
+		}
 		count++
 	}
 	fmt.Fprintf(env.Stderr, "mindmesh: bridging %d tool(s) from %s\n", count, server)
 	if err := bridge.Run(ctx, local); err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}
+	return nil
+}
+
+// addForwardedTool re-exposes one server tool. It validates what the SDK would
+// otherwise panic on, so a misbehaving server can't crash the bridge.
+func addForwardedTool(bridge *mcp.Server, session *mcp.ClientSession, tool *mcp.Tool) (err error) {
+	if tool == nil || tool.Name == "" {
+		return errors.New("missing name")
+	}
+	schema, ok := tool.InputSchema.(map[string]any)
+	if !ok || schema["type"] != "object" {
+		return errors.New("input schema is not a JSON object schema")
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("rejected by the MCP SDK: %v", r)
+		}
+	}()
+	name := tool.Name
+	bridge.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: req.Params.Arguments})
+	})
 	return nil
 }
 
