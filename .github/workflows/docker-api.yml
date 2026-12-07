@@ -1,0 +1,110 @@
+name: docker-api
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Generate throwaway passwords
+        run: |
+          for name in PG_PASSWORD RUNTIME_PASSWORD USER_PASSWORD; do
+            value=$(openssl rand -hex 24)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Build test and runtime targets (context is the repository root)
+        run: |
+          # A stray local binary must not enter the build context.
+          mkdir -p services/api/bin && echo stray > services/api/bin/stray
+          docker build -f services/api/Dockerfile --target test -t mindmesh-api-test .
+          docker build -f services/api/Dockerfile --target runtime -t mindmesh-api .
+
+      - name: Host build output stays out of the image
+        run: docker run --rm mindmesh-api-test sh -c 'test ! -e /src/services/api/bin'
+
+      - name: Start a disposable PostgreSQL
+        run: |
+          docker network create mm
+          POSTGRES_PASSWORD="$PG_PASSWORD" docker run -d --name db --network mm \
+            -e POSTGRES_PASSWORD -e POSTGRES_DB=mindmesh --tmpfs /var/lib/postgresql postgres:18.7-trixie
+          timeout 90 sh -c 'until docker exec db pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done'
+
+      - name: Run the test target
+        run: |
+          export MINDMESH_TEST_DATABASE_URL="postgres://postgres:$PG_PASSWORD@db:5432/postgres?sslmode=disable"
+          docker run --rm --network mm -e MINDMESH_TEST_DATABASE_URL mindmesh-api-test
+
+      - name: Migrate with the runtime image
+        run: |
+          export MIGRATION_DATABASE_URL="postgres://postgres:$PG_PASSWORD@db:5432/mindmesh?sslmode=disable"
+          export MINDMESH_RUNTIME_PASSWORD="$RUNTIME_PASSWORD"
+          docker run --rm --network mm --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -e MIGRATION_DATABASE_URL -e MINDMESH_RUNTIME_PASSWORD mindmesh-api migrate
+
+      - name: Serve and wait for readiness
+        run: |
+          export DATABASE_URL="postgres://mindmesh_api:$RUNTIME_PASSWORD@db:5432/mindmesh?sslmode=disable"
+          docker run -d --name api --network mm --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -p 127.0.0.1:8080:8080 -e DATABASE_URL -e MINDMESH_REGISTRATION_ENABLED=true mindmesh-api
+          timeout 60 sh -c 'until curl -fsS http://127.0.0.1:8080/readyz; do sleep 1; done'
+          echo
+          timeout 60 sh -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" api)" = healthy ]; do sleep 2; done'
+          echo "image HEALTHCHECK: healthy"
+
+      - name: Register and log in
+        run: |
+          post() {
+            curl -s -o "$RUNNER_TEMP/response" -w '%{http_code}' -H 'Content-Type: application/json' \
+              --data-binary @- "http://127.0.0.1:8080/v1/auth/$1"
+          }
+          status=$(printf '{"tenantName":"CI","tenantSlug":"ci-smoke","name":"CI","email":"ci@example.com","password":"%s"}' "$USER_PASSWORD" | post register)
+          echo "register: $status"; test "$status" = 201
+          status=$(printf '{"tenantSlug":"ci-smoke","email":"ci@example.com","password":"%s"}' "$USER_PASSWORD" | post login)
+          echo "login: $status"; test "$status" = 200
+          rm "$RUNNER_TEMP/response"
+
+      - name: Non-root, read-only, and no migration credential
+        run: |
+          user=$(docker inspect -f '{{.Config.User}}' api); echo "configured user: $user"; test "$user" = 65532:65532
+          uid=$(awk '/^Uid:/ {print $2}' "/proc/$(docker inspect -f '{{.State.Pid}}' api)/status")
+          echo "process uid: $uid"; test "$uid" = 65532
+          test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' api)" = true
+          test -z "$(docker diff api)"; echo "root filesystem read-only and unchanged"
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' api > "$RUNNER_TEMP/env"
+          if grep -qE '^(MIGRATION_DATABASE_URL|MINDMESH_RUNTIME_PASSWORD|POSTGRES_PASSWORD)=' "$RUNNER_TEMP/env" ||
+             grep -qF "$PG_PASSWORD" "$RUNNER_TEMP/env"; then
+            echo "migration credential present in the API container"; exit 1
+          fi
+          echo "no migration credential in the API container"
+          rm "$RUNNER_TEMP/env"
+
+      - name: Clean stop on SIGTERM
+        run: |
+          started=$(date +%s)
+          docker stop -t 20 api
+          code=$(docker inspect -f '{{.State.ExitCode}}' api)
+          echo "exit code $code after $(($(date +%s) - started))s"
+          test "$code" = 0
+          docker logs api > "$RUNNER_TEMP/api.log" 2>&1
+          for secret in "$PG_PASSWORD" "$RUNTIME_PASSWORD" "$USER_PASSWORD"; do
+            if grep -qF "$secret" "$RUNNER_TEMP/api.log"; then echo "secret found in API logs"; exit 1; fi
+          done
+          echo "no passwords in API logs"
+
+      - name: Logs on failure
+        if: failure()
+        run: |
+          docker logs api 2>&1 | tail -50 || true
+          docker logs db 2>&1 | tail -50 || true
