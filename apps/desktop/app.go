@@ -203,7 +203,7 @@ func safeFailure(err error) Result {
 			result := failure(problem.Detail.Code, message)
 			if problem.Detail.Code == api.CodeValidationError || problem.Detail.Code == api.CodeTenantSlugTaken {
 				// Fixed field hints avoid reflecting a compromised server's values/secrets.
-				hints := map[string]string{"tenantName": "Use 1–100 characters.", "tenantSlug": "Use 3–63 lowercase letters, digits, or single hyphens.", "name": "Use 1–100 characters.", "email": "Enter a valid email address.", "password": "Use 12–128 UTF-8 bytes."}
+				hints := map[string]string{"tenantName": "Use 1–100 characters.", "tenantSlug": "Use 3–63 lowercase letters, digits, or single hyphens.", "name": "Use 1–100 characters.", "email": "Enter a valid email address.", "password": "Use at least 12 characters, and no more than 128."}
 				result.Problem.Fields = map[string]string{}
 				for field := range problem.Detail.Fields {
 					if hint, ok := hints[field]; ok {

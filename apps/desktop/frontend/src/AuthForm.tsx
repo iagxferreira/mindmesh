@@ -58,7 +58,13 @@ export default function AuthForm({
             pattern={
               name === "tenantSlug" ? "[a-z0-9]+(-[a-z0-9]+)*" : undefined
             }
-            minLength={name === "tenantSlug" ? 3 : undefined}
+            minLength={
+              name === "tenantSlug"
+                ? 3
+                : name === "password" && register
+                  ? 12
+                  : undefined
+            }
             aria-invalid={!!problem?.fields?.[name]}
             aria-describedby={
               problem?.fields?.[name]
@@ -70,7 +76,9 @@ export default function AuthForm({
           />
           {name === "password" && !problem?.fields?.[name] && (
             <small id="password-hint">
-              12–128 UTF-8 bytes. Your password is not saved on this device.
+              {register
+                ? "Use at least 12 characters. Your password is not saved on this device."
+                : "Your password is not saved on this device."}
             </small>
           )}
           {name === "tenantSlug" && !problem?.fields?.[name] && (

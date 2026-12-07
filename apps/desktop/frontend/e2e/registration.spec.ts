@@ -96,3 +96,19 @@ test("registration form visual", async ({ page }) => {
   await page.evaluate(() => document.fonts.ready);
   await expect(page).toHaveScreenshot("registration.png");
 });
+
+test("password rule is stated on registration but not on login", async ({
+  page,
+}) => {
+  await connect(page);
+  const password = page.getByLabel("Password", { exact: true });
+  await expect(password).toHaveAttribute("minlength", "12");
+  await expect(password).toHaveAccessibleDescription(
+    "Use at least 12 characters. Your password is not saved on this device.",
+  );
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(password).not.toHaveAttribute("minlength");
+  await expect(password).toHaveAccessibleDescription(
+    "Your password is not saved on this device.",
+  );
+});

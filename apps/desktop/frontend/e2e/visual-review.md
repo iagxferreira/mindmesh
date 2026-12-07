@@ -36,3 +36,19 @@ final reviewed images. Small windows may scroll; controls remain in document flo
 Regenerate only intentionally:
 `npm run test:e2e -- --update-snapshots`, then open/review each changed PNG and
 record why it changed. Normal `make test-ui` and `make test-visual` never update.
+
+## 2026-12-07: password hint wording
+
+Replaced "12–128 UTF-8 bytes" with plain language. Comparison failed for exactly
+five images before the update; server and Fast Track baselines were unchanged.
+Opened each regenerated PNG:
+
+- `registration-linux.png`, `registration-duplicate-linux.png`: hint reads "Use
+  at least 12 characters. Your password is not saved on this device." on one
+  line; duplicate-slug error, cleared password and actions unchanged.
+- `login-linux.png`, `login-invalid-linux.png`, `login-pending-linux.png`: hint
+  reads "Your password is not saved on this device."; no length rule on login.
+
+No clipping or layout shift seen. Known capture detail, also present in the
+previous baseline: `registration-linux.png` shows the submit button in its hover
+color because the pointer rests there after the preceding navigation click.
