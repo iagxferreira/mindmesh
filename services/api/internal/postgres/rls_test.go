@@ -414,10 +414,10 @@ func TestBootstrapPrivileges(t *testing.T) {
 		WHERE n.nspname = 'auth' AND p.prosecdef AND p.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
 		AND NOT (r.rolcanlogin OR r.rolsuper OR r.rolbypassrls)
 		AND has_function_privilege('mindmesh_api', p.oid, 'EXECUTE')
-		AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) acl WHERE acl.grantee = 0)`); n != 5 {
+		AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) acl WHERE acl.grantee = 0)`); n != 6 {
 		t.Fatalf("hardened functions: %d", n)
 	}
-	if count(t, admin, "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'auth'") != 5 {
+	if count(t, admin, "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'auth'") != 6 {
 		t.Fatal("unexpected function in auth schema")
 	}
 	if count(t, admin, `SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner
@@ -425,7 +425,7 @@ func TestBootstrapPrivileges(t *testing.T) {
 		t.Fatal("a runtime or function role owns relations")
 	}
 	if count(t, admin, `SELECT count(*) FROM pg_class WHERE relnamespace = 'app'::regnamespace
-		AND relname IN ('tenants','users','sessions') AND relrowsecurity AND relforcerowsecurity`) != 3 {
+		AND relname IN ('tenants','users','sessions','agents') AND relrowsecurity AND relforcerowsecurity`) != 4 {
 		t.Fatal("RLS not forced")
 	}
 
@@ -444,6 +444,7 @@ func TestBootstrapPrivileges(t *testing.T) {
 		"SELECT auth.issue_session(gen_random_uuid(),gen_random_uuid(),sha256('x'),now() + interval '1 hour')",
 		"SELECT auth.resolve_session(sha256('x'))",
 		"SELECT auth.revoke_session(sha256('x'))",
+		"SELECT auth.resolve_agent_token(sha256('x'))",
 	} {
 		expectCode(t, tx, "42501", call)
 	}
@@ -453,7 +454,9 @@ func TestBootstrapPrivileges(t *testing.T) {
 	for role, statements := range map[string][]string{
 		"mindmesh_register": {"SELECT id FROM app.users", "SELECT id FROM app.tenants", "DELETE FROM app.tenants", "UPDATE app.users SET name = 'x'"},
 		"mindmesh_lookup":   {"SELECT tenant_id FROM app.sessions", "SELECT name FROM app.users", "DELETE FROM app.users", "INSERT INTO app.tenants (name, slug) VALUES ('a','abc')"},
-		"mindmesh_session":  {"SELECT id FROM app.users", "SELECT id FROM app.tenants", "UPDATE app.sessions SET expires_at = now()"},
+		"mindmesh_session":  {"SELECT id FROM app.users", "SELECT id FROM app.tenants", "UPDATE app.sessions SET expires_at = now()", "SELECT id FROM app.agents"},
+		"mindmesh_agent": {"SELECT name FROM app.agents", "DELETE FROM app.agents", "UPDATE app.agents SET last_used_at = now()",
+			"SELECT id FROM app.users", "SELECT tenant_id FROM app.sessions"},
 	} {
 		exec(t, tx, "SET LOCAL ROLE "+role)
 		for _, statement := range statements {
