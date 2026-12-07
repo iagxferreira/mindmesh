@@ -17,12 +17,6 @@ import (
 
 const requestTimeout = 10 * time.Second
 
-// Transport-level codes outside the shared auth contract.
-const (
-	codeNotFound         = "NOT_FOUND"
-	codeMethodNotAllowed = "METHOD_NOT_ALLOWED"
-)
-
 // Config wires the use cases into the transport.
 type Config struct {
 	Register *usecase.RegisterTenant
@@ -30,7 +24,11 @@ type Config struct {
 	Session  *usecase.GetSession
 	Logout   *usecase.Logout
 	Inbox    *usecase.ListFastTrackRequests
-	Ready    func(context.Context) error
+	Agents   Agents
+	// AuthenticateAgent and WhoAmI serve /mcp.
+	AuthenticateAgent *usecase.AuthenticateAgent
+	WhoAmI            *usecase.WhoAmI
+	Ready             func(context.Context) error
 	// Limits are attempts per client address per minute.
 	RegisterLimit int
 	LoginLimit    int
@@ -51,6 +49,8 @@ func New(config Config) http.Handler {
 	mux.HandleFunc("GET /v1/auth/session", s.session)
 	mux.HandleFunc("POST /v1/auth/logout", s.logout)
 	mux.HandleFunc("GET /v1/fast-track/requests", s.inbox)
+	s.agentRoutes(mux)
+	mux.Handle("POST /mcp", s.mcpEndpoint())
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -60,6 +60,15 @@ func New(config Config) http.Handler {
 		r = r.WithContext(ctx)
 		if unrouted(w, r, mux) {
 			return
+		}
+		// Agent management authenticates before inspecting queries, bodies, or
+		// IDs. Use cases still validate the session independently, so callers
+		// outside HTTP cannot bypass authentication.
+		if _, pattern := mux.Handler(r); strings.Contains(pattern, " /v1/agents") {
+			if _, err := s.Session.Execute(r.Context(), bearer(r)); err != nil {
+				s.fail(w, r, err)
+				return
+			}
 		}
 		if r.URL.RawQuery != "" || r.URL.ForceQuery {
 			writeError(w, http.StatusBadRequest, api.CodeValidationError, "Check the submitted fields.", nil)
@@ -80,10 +89,10 @@ func unrouted(w http.ResponseWriter, r *http.Request, mux *http.ServeMux) bool {
 	handler.ServeHTTP(probe, r)
 	switch probe.status {
 	case http.StatusNotFound:
-		writeError(w, probe.status, codeNotFound, "Not found.", nil)
+		writeError(w, probe.status, api.CodeNotFound, "Not found.", nil)
 	case http.StatusMethodNotAllowed:
 		w.Header().Set("Allow", probe.header.Get("Allow"))
-		writeError(w, probe.status, codeMethodNotAllowed, "Method not allowed.", nil)
+		writeError(w, probe.status, api.CodeMethodNotAllowed, "Method not allowed.", nil)
 	default:
 		return false // for example a path-cleaning redirect
 	}
@@ -188,27 +197,35 @@ func (s *server) inbox(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, api.InboxResponse{Items: make([]json.RawMessage, len(items))})
 }
 
-// protected requires an empty body and exactly one bearer header. A malformed
-// header yields an empty token, which the use cases reject.
+// protected requires an empty body and returns the bearer token.
 func protected(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if !emptyBody(w, r) {
 		return "", false
 	}
+	return bearer(r), true
+}
+
+// bearer requires exactly one bearer header. A malformed header yields an empty
+// token, which the use cases reject.
+func bearer(r *http.Request) string {
 	values := r.Header.Values("Authorization")
 	if len(values) != 1 {
-		return "", true
+		return ""
 	}
 	token, found := strings.CutPrefix(values[0], "Bearer ")
 	if !found {
-		return "", true
+		return ""
 	}
-	return token, true
+	return token
 }
 
 // fail maps use case errors to stable codes. Unknown errors are never exposed.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *usecase.ValidationError
+	var limited *usecase.RateLimitedError
 	switch {
+	case errors.As(err, &limited):
+		writeRateLimited(w, limited.Wait)
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusBadRequest, api.CodeValidationError, "Check the submitted fields.", invalid.Fields)
 	case errors.Is(err, usecase.ErrRegistrationDisabled):
@@ -220,6 +237,10 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusUnauthorized, api.CodeInvalidCredentials, "Workspace, email, or password is incorrect.", nil)
 	case errors.Is(err, usecase.ErrUnauthenticated):
 		writeError(w, http.StatusUnauthorized, api.CodeUnauthenticated, "Sign in to continue.", nil)
+	case errors.Is(err, usecase.ErrNotFound):
+		writeError(w, http.StatusNotFound, api.CodeNotFound, "Not found.", nil)
+	case errors.Is(err, usecase.ErrAgentLimit):
+		writeError(w, http.StatusConflict, api.CodeAgentLimitReached, "Agent limit reached. Revoke an agent first.", nil)
 	default:
 		s.Logger.Error("request failed", "route", r.Pattern, "error", err)
 		writeError(w, http.StatusInternalServerError, api.CodeInternalError, "Something went wrong. Try again.", nil)

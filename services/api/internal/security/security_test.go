@@ -66,3 +66,27 @@ func TestTokens(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentTokens(t *testing.T) {
+	agents := AgentTokens{}
+	token, digest, err := agents.NewToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, ok := agents.Digest(token)
+	if len(token) != 47 || !strings.HasPrefix(token, "mma_") || strings.Contains(token, "=") || !ok || !bytes.Equal(again, digest) {
+		t.Fatal("bad agent token")
+	}
+	session, _, _ := Tokens{}.NewToken()
+	if _, ok := agents.Digest(session); ok {
+		t.Fatal("session token accepted as agent token")
+	}
+	if _, ok := (Tokens{}).Digest(token); ok {
+		t.Fatal("agent token accepted as session token")
+	}
+	for _, bad := range []string{"", "mma_", token[:46], token + "a", "MMA_" + token[4:], "mmb_" + token[4:]} {
+		if _, ok := agents.Digest(bad); ok {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

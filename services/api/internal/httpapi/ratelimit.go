@@ -50,6 +50,21 @@ func (l *limiter) allow(client string) (bool, time.Duration) {
 	return true, 0
 }
 
+// Admit implements usecase.AgentThrottle.
+func (l *limiter) Admit(agentID string) (bool, time.Duration) { return l.allow(agentID) }
+
+// release returns an attempt that turned out not to count.
+func (l *limiter) release(client string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, known := l.clients[client]; !known {
+		client = "overflow"
+	}
+	if l.clients[client] > 0 {
+		l.clients[client]--
+	}
+}
+
 // clientKey uses the transport peer only; forwarding headers are spoofable.
 // IPv6 clients are grouped by /64.
 func clientKey(remote string) string {
@@ -72,10 +87,14 @@ func clientKey(remote string) string {
 func (s *server) limit(l *limiter, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ok, wait := l.allow(clientKey(r.RemoteAddr)); !ok {
-			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
-			writeError(w, http.StatusTooManyRequests, api.CodeRateLimited, "Too many attempts. Try again later.", nil)
+			writeRateLimited(w, wait)
 			return
 		}
 		next(w, r)
 	})
+}
+
+func writeRateLimited(w http.ResponseWriter, wait time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
+	writeError(w, http.StatusTooManyRequests, api.CodeRateLimited, "Too many attempts. Try again later.", nil)
 }
