@@ -6,7 +6,7 @@ COMPOSE ?= $(DOCKER) compose
 .PHONY: help doctor setup install update uninstall check check-api check-desktop test test-shared test-api \
 	test-desktop test-ui test-visual test-integration build api-run api-build \
 	desktop-dev desktop-build browser-dev up down logs ps db-up migrate docker-build \
-	env test-api-docker
+	env test-api-docker check-cli test-cli
 
 help: ## Show development commands
 	@awk 'BEGIN { FS = ":.*## "; printf "\nMindmesh development\n\n" } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-22s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -40,7 +40,10 @@ check-api: ## Run the API module's static checks
 check-desktop: ## Typecheck and verify the desktop production build boundary
 	$(MAKE) -C apps/desktop check
 
-check: test-shared check-api check-desktop ## Run all module static checks
+check-cli: ## Run the CLI's formatting, vet, and tests
+	$(MAKE) -C apps/cli check
+
+check: test-shared check-api check-cli check-desktop ## Run all module static checks
 
 test-api: ## Run backend unit and handler tests
 	$(MAKE) -C services/api test
@@ -48,7 +51,10 @@ test-api: ## Run backend unit and handler tests
 test-desktop: ## Run desktop Go bridge tests
 	$(MAKE) -C apps/desktop test
 
-test: test-shared test-api test-desktop ## Run local unit/handler/bridge tests
+test-cli: ## Run CLI unit and MCP bridge tests
+	$(MAKE) -C apps/cli test
+
+test: test-shared test-api test-cli test-desktop ## Run local unit/handler/bridge tests
 
 test-ui: ## Run desktop Playwright behavior checks
 	$(MAKE) -C apps/desktop test-ui
