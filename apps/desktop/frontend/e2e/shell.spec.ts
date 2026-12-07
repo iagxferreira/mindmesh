@@ -7,7 +7,7 @@ test('keyboard server selection and loading', async ({page}) => {
   await page.keyboard.type('https://mindmesh.example.com');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', {name:'Connecting…'})).toBeDisabled();
-  await expect(page.getByRole('status')).toContainText('Server connected');
+  await expect(page.getByRole('heading',{name:'Create your workspace'})).toBeVisible();
 });
 test('server failure is actionable and focused', async ({page}) => {
   await page.addInitScript(() => {window.__fixture = {error:'offline'}});

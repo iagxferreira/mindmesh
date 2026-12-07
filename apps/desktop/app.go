@@ -2,8 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
+	"regexp"
+	"strings"
 	"sync"
+	"time"
 
+	"mindmesh.local/shared/api"
 	"mindmesh.local/shared/client"
 )
 
@@ -12,6 +17,7 @@ type App struct {
 	mu     sync.Mutex
 	ctx    context.Context
 	client *client.Client
+	token  string
 }
 
 type Problem struct {
@@ -21,7 +27,8 @@ type Problem struct {
 }
 
 type Result struct {
-	Problem *Problem `json:"problem,omitempty"`
+	Problem *Problem     `json:"problem,omitempty"`
+	Session *api.Session `json:"session,omitempty"`
 }
 
 func NewApp() *App                         { return &App{ctx: context.Background()} }
@@ -31,6 +38,7 @@ func (a *App) SetServer(serverURL string) Result {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.client = nil
+	a.token = ""
 	c, err := client.New(serverURL)
 	if err != nil {
 		return Result{Problem: &Problem{Code: "SERVER_URL", Message: "Use an HTTPS server URL, or HTTP on localhost for development.", Fields: map[string]string{"serverURL": "Enter a server URL without credentials, query, or fragment."}}}
@@ -40,4 +48,92 @@ func (a *App) SetServer(serverURL string) Result {
 	}
 	a.client = c
 	return Result{}
+}
+
+func (a *App) Register(input api.RegisterRequest) Result {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.token = ""
+	if a.client == nil {
+		return failure("SERVER_REQUIRED", "Connect to a server before creating a workspace.")
+	}
+	auth, err := a.client.Register(a.ctx, input)
+	if err != nil {
+		return safeFailure(err)
+	}
+	result := a.establish(auth)
+	if result.Problem != nil && result.Problem.Code != api.CodeUnauthenticated {
+		result.Problem.Message = "Your workspace may have been created, but its session could not be verified. Try signing in; do not automatically repeat registration."
+	}
+	return result
+}
+
+// establish does not commit a token until both protected endpoints validate.
+func (a *App) establish(auth api.AuthResponse) Result {
+	if strings.TrimSpace(auth.Token) == "" || !validSession(auth.Session()) {
+		return failure("UNEXPECTED_RESPONSE", "The server returned an invalid session. Try signing in again.")
+	}
+	session, err := a.client.Session(a.ctx, auth.Token)
+	if err != nil {
+		return safeFailure(err)
+	}
+	if !validSession(session) || session != auth.Session() {
+		return failure("UNEXPECTED_RESPONSE", "The server returned inconsistent session details. Try signing in again.")
+	}
+	inbox, err := a.client.Inbox(a.ctx, auth.Token)
+	if err != nil {
+		return safeFailure(err)
+	}
+	if inbox.Items == nil || len(inbox.Items) != 0 {
+		return failure("UNEXPECTED_RESPONSE", "This server returned an unsupported inbox response. Check the server version.")
+	}
+	a.token = auth.Token
+	return Result{Session: &session}
+}
+
+var canonicalID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var slug = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+func validSession(s api.Session) bool {
+	return canonicalID.MatchString(s.User.ID) && canonicalID.MatchString(s.Tenant.ID) &&
+		s.User.TenantID == s.Tenant.ID && s.User.Role == "admin" &&
+		strings.TrimSpace(s.User.Name) != "" && strings.TrimSpace(s.User.Email) != "" &&
+		strings.TrimSpace(s.Tenant.Name) != "" && len(s.Tenant.Slug) >= 3 &&
+		len(s.Tenant.Slug) <= 63 && slug.MatchString(s.Tenant.Slug) && s.ExpiresAt.After(time.Now())
+}
+
+func failure(code, message string) Result {
+	return Result{Problem: &Problem{Code: code, Message: message}}
+}
+
+// Never send arbitrary transport/server error strings to the browser.
+func safeFailure(err error) Result {
+	var problem *client.APIError
+	if errors.As(err, &problem) {
+		messages := map[string]string{
+			api.CodeValidationError:      "Check the highlighted fields and try again.",
+			api.CodeTenantSlugTaken:      "This workspace slug is already in use. Choose another slug or sign in.",
+			api.CodeRegistrationDisabled: "Workspace registration is disabled on this server. Ask your administrator for access.",
+			api.CodeInvalidCredentials:   "Workspace, email, or password is incorrect.",
+			api.CodeUnauthenticated:      "Your session has expired or is no longer valid. Sign in again.",
+			api.CodeRateLimited:          "Too many attempts. Wait a little before trying again.",
+			api.CodeInternalError:        "The server could not complete the request. Try again shortly.",
+		}
+		if message, ok := messages[problem.Detail.Code]; ok {
+			result := failure(problem.Detail.Code, message)
+			if problem.Detail.Code == api.CodeValidationError || problem.Detail.Code == api.CodeTenantSlugTaken {
+				// Fixed field hints avoid reflecting a compromised server's values/secrets.
+				hints := map[string]string{"tenantName": "Use 1–100 characters.", "tenantSlug": "Use 3–63 lowercase letters, digits, or single hyphens.", "name": "Use 1–100 characters.", "email": "Enter a valid email address.", "password": "Use 12–128 UTF-8 bytes."}
+				result.Problem.Fields = map[string]string{}
+				for field := range problem.Detail.Fields {
+					if hint, ok := hints[field]; ok {
+						result.Problem.Fields[field] = hint
+					}
+				}
+			}
+			return result
+		}
+		return failure("UNEXPECTED_RESPONSE", "The server returned an unexpected response. Check the server version and try again.")
+	}
+	return failure("UNAVAILABLE", "Cannot complete the request. Check your connection and server, then retry. If you were creating a workspace, it may already exist; try signing in first.")
 }
