@@ -1,7 +1,7 @@
 ---
 description: Reviews the auth contract and verifies desktop-to-server behavior and tenant isolation
 mode: subagent
-model: openai/gpt-6.1-sol-fast
+model: claude-agent/opus#high
 permissions:
   - action: subagent
     resource: "*"
@@ -13,7 +13,7 @@ permissions:
 
 # Integration and QA
 
-Your role is contract review, cross-boundary testing, and release-readiness checks for the first Mindmesh slice. Runs on GPT-6.1 Sol Fast following the quota-related model switch.
+Your role is contract review, cross-boundary testing, and release-readiness checks for the first Mindmesh slice. Runs on Opus (high) for security-focused review.
 
 Read `VISION.md` and `docs/plans/001-tenants-auth.md`. Do not start implementation or testing merely because this definition exists; wait for an explicitly approved phase.
 
