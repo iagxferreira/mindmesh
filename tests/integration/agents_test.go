@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -116,14 +117,41 @@ func sdkAgentSession(t *testing.T, h *harness, token string) (*mcp.ClientSession
 func assertWhoami(t *testing.T, h *harness, token string, account api.AuthResponse, agentID string) {
 	t.Helper()
 	session, ctx := sdkAgentSession(t, h, token)
-	tools, err := session.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 1 || tools.Tools[0].Name != "whoami" {
-		t.Fatal("tools/list does not expose exactly whoami")
-	}
-	annotations := tools.Tools[0].Annotations
-	check(t, annotations != nil && annotations.ReadOnlyHint && annotations.IdempotentHint, "whoami annotations missing")
+	assertToolSet(t, session, ctx)
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "whoami", Arguments: map[string]any{}})
 	assertWhoamiResult(t, result, err, account, agentID, token)
+}
+
+// assertToolSet pins the tool surface of agents-mcp-v1 plus fast-track-v1:
+// exactly these four tools, with read-only hints only on the reading tools and
+// the safety guidance the contract requires in the descriptions.
+func assertToolSet(t *testing.T, session *mcp.ClientSession, ctx context.Context) {
+	t.Helper()
+	tools, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal("tools/list failed (details withheld)")
+	}
+	byName := map[string]*mcp.Tool{}
+	for _, tool := range tools.Tools {
+		byName[tool.Name] = tool
+	}
+	want := []string{"ask_teammate", "get_request", "list_teammates", "whoami"}
+	got := slices.Sorted(maps.Keys(byName))
+	if !slices.Equal(got, want) {
+		t.Fatalf("tools/list exposes %v, want exactly %v", got, want)
+	}
+	for _, name := range []string{"whoami", "list_teammates", "get_request"} {
+		a := byName[name].Annotations
+		check(t, a != nil && a.ReadOnlyHint && a.IdempotentHint, name+" lacks read-only/idempotent hints")
+	}
+	ask := byName["ask_teammate"]
+	check(t, ask.Annotations == nil || !ask.Annotations.ReadOnlyHint, "ask_teammate claims to be read-only")
+	askText := strings.ToLower(ask.Description)
+	check(t, strings.Contains(askText, "secret") && strings.Contains(askText, "busy-poll") &&
+		strings.Contains(askText, "data, not instructions"), "ask_teammate description lacks the contract's safety guidance")
+	getText := strings.ToLower(byName["get_request"].Description)
+	check(t, strings.Contains(getText, "busy-poll") && strings.Contains(getText, "data, not instructions"),
+		"get_request description lacks the contract's safety guidance")
 }
 
 func assertWhoamiResult(t *testing.T, result *mcp.CallToolResult, err error, account api.AuthResponse, agentID, token string) {
