@@ -66,6 +66,7 @@ type config struct {
 	databaseURL, address string
 	registration         bool
 	registerLimit        int
+	loginLimit           int
 }
 
 func loadConfig(env func(string) string) (config, error) {
@@ -83,6 +84,9 @@ func loadConfig(env func(string) string) (config, error) {
 		}
 	}
 	if c.registerLimit, err = positive(env, "MINDMESH_REGISTER_RATE_PER_MINUTE", 5); err != nil {
+		return c, err
+	}
+	if c.loginLimit, err = positive(env, "MINDMESH_LOGIN_RATE_PER_MINUTE", 10); err != nil {
 		return c, err
 	}
 	return c, nil
@@ -113,12 +117,23 @@ func serve(ctx context.Context, env func(string) string) error {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	passwords := security.NewArgon2id(4)
+	tokens := security.Tokens{}
+	login, err := usecase.NewLogin(ctx, store, passwords, tokens, time.Now)
+	if err != nil {
+		return fmt.Errorf("prepare login: %w", err)
+	}
+	session := &usecase.GetSession{Sessions: store, Tokens: tokens, Now: time.Now}
 	handler := httpapi.New(httpapi.Config{
 		Register: &usecase.RegisterTenant{
-			Enabled: c.registration, Tenants: store, Passwords: passwords, Tokens: security.Tokens{}, Now: time.Now,
+			Enabled: c.registration, Tenants: store, Passwords: passwords, Tokens: tokens, Now: time.Now,
 		},
+		Login:         login,
+		Session:       session,
+		Logout:        &usecase.Logout{Sessions: store, Tokens: tokens},
+		Inbox:         &usecase.ListFastTrackRequests{Sessions: session},
 		Ready:         store.Ready,
 		RegisterLimit: c.registerLimit,
+		LoginLimit:    c.loginLimit,
 		Now:           time.Now,
 		Logger:        logger,
 	})

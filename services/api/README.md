@@ -25,6 +25,7 @@ Never give the migration variables to the API server. The password is sent in an
 | `MINDMESH_LISTEN_ADDR` | `127.0.0.1:8080` | Listen address |
 | `MINDMESH_REGISTRATION_ENABLED` | `false` | Open self-service registration (set `true` for local development) |
 | `MINDMESH_REGISTER_RATE_PER_MINUTE` | `5` | Per client address, process-local |
+| `MINDMESH_LOGIN_RATE_PER_MINUTE` | `10` | Per client address, process-local |
 
 The server speaks plain HTTP. Any non-loopback deployment must terminate TLS in
 front of it, and use `sslmode=verify-full` for a remote database. Rate limits key

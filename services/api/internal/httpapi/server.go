@@ -4,9 +4,11 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"mindmesh.local/api/internal/usecase"
@@ -18,9 +20,14 @@ const requestTimeout = 10 * time.Second
 // Config wires the use cases into the transport.
 type Config struct {
 	Register *usecase.RegisterTenant
+	Login    *usecase.Login
+	Session  *usecase.GetSession
+	Logout   *usecase.Logout
+	Inbox    *usecase.ListFastTrackRequests
 	Ready    func(context.Context) error
 	// Limits are attempts per client address per minute.
 	RegisterLimit int
+	LoginLimit    int
 	Now           func() time.Time
 	Logger        *slog.Logger
 }
@@ -34,6 +41,10 @@ func New(config Config) http.Handler {
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /readyz", s.ready)
 	mux.Handle("POST /v1/auth/register", s.limit(newLimiter(config.RegisterLimit, config.Now), s.register))
+	mux.Handle("POST /v1/auth/login", s.limit(newLimiter(config.LoginLimit, config.Now), s.login))
+	mux.HandleFunc("GET /v1/auth/session", s.session)
+	mux.HandleFunc("POST /v1/auth/logout", s.logout)
+	mux.HandleFunc("GET /v1/fast-track/requests", s.inbox)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -85,6 +96,75 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, authResponse(result))
 }
 
+func (s *server) login(w http.ResponseWriter, r *http.Request) {
+	var in api.LoginRequest
+	if !decode(w, r, &in) {
+		return
+	}
+	result, err := s.Login.Execute(r.Context(), usecase.LoginInput{TenantSlug: in.TenantSlug, Email: in.Email, Password: in.Password})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, authResponse(result))
+}
+
+func (s *server) session(w http.ResponseWriter, r *http.Request) {
+	token, ok := protected(w, r)
+	if !ok {
+		return
+	}
+	session, err := s.Session.Execute(r.Context(), token)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sessionResponse(session))
+}
+
+func (s *server) logout(w http.ResponseWriter, r *http.Request) {
+	token, ok := protected(w, r)
+	if !ok {
+		return
+	}
+	if err := s.Logout.Execute(r.Context(), token); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) inbox(w http.ResponseWriter, r *http.Request) {
+	token, ok := protected(w, r)
+	if !ok {
+		return
+	}
+	items, err := s.Inbox.Execute(r.Context(), token)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	// The use case cannot yet return records; the wire list is always [].
+	writeJSON(w, http.StatusOK, api.InboxResponse{Items: make([]json.RawMessage, len(items))})
+}
+
+// protected requires an empty body and exactly one bearer header. A malformed
+// header yields an empty token, which the use cases reject.
+func protected(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if !emptyBody(w, r) {
+		return "", false
+	}
+	values := r.Header.Values("Authorization")
+	if len(values) != 1 {
+		return "", true
+	}
+	token, found := strings.CutPrefix(values[0], "Bearer ")
+	if !found {
+		return "", true
+	}
+	return token, true
+}
+
 // fail maps use case errors to stable codes. Unknown errors are never exposed.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *usecase.ValidationError
@@ -96,6 +176,10 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, usecase.ErrSlugTaken):
 		writeError(w, http.StatusConflict, api.CodeTenantSlugTaken, "Workspace slug is already in use.",
 			map[string]string{"tenantSlug": "Choose a different slug."})
+	case errors.Is(err, usecase.ErrInvalidCredentials):
+		writeError(w, http.StatusUnauthorized, api.CodeInvalidCredentials, "Workspace, email, or password is incorrect.", nil)
+	case errors.Is(err, usecase.ErrUnauthenticated):
+		writeError(w, http.StatusUnauthorized, api.CodeUnauthenticated, "Sign in to continue.", nil)
 	default:
 		s.Logger.Error("request failed", "route", r.Pattern, "error", err)
 		writeError(w, http.StatusInternalServerError, api.CodeInternalError, "Something went wrong. Try again.", nil)

@@ -38,6 +38,8 @@ type Authentication struct {
 var (
 	ErrRegistrationDisabled = errors.New("registration is disabled")
 	ErrSlugTaken            = errors.New("tenant slug is taken")
+	ErrInvalidCredentials   = errors.New("invalid credentials")
+	ErrUnauthenticated      = errors.New("unauthenticated")
 )
 
 // ValidationError maps input field names to messages that never echo values.
