@@ -18,6 +18,7 @@ func TestLoginRefreshExpiryAndLogout(t *testing.T) {
 			refreshing := false
 			logoutCalls := 0
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json") // the shared client requires JSON
 				switch r.URL.Path {
 				case "/healthz":
 					_, _ = w.Write([]byte(`{"status":"ok"}`))
@@ -122,6 +123,7 @@ func TestRedirectCannotForwardBridgeCredentials(t *testing.T) {
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = true }))
 	defer target.Close()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json") // the shared client requires JSON
 		if r.URL.Path == "/healthz" {
 			_, _ = w.Write([]byte(`{"status":"ok"}`))
 			return

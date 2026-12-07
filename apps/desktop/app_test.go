@@ -17,6 +17,7 @@ func TestServerSelection(t *testing.T) {
 		t.Fatal("accepted insecure server")
 	}
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json") // the shared client requires JSON
 		if r.URL.Path != "/healthz" || r.Header.Get("Authorization") != "" {
 			t.Error("unsafe health request")
 		}
@@ -44,6 +45,7 @@ func TestRegisterValidatesProtectedEndpointsAndHidesSecret(t *testing.T) {
 	safe := fixtureSession()
 	calls := []string{}
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json") // the shared client requires JSON
 		calls = append(calls, r.URL.Path)
 		switch r.URL.Path {
 		case "/healthz":
@@ -99,6 +101,7 @@ func TestRegistrationFailsClosed(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			safe := fixtureSession()
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json") // the shared client requires JSON
 				switch r.URL.Path {
 				case "/healthz":
 					_, _ = w.Write([]byte(`{"status":"ok"}`))
