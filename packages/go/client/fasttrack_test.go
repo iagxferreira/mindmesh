@@ -76,3 +76,21 @@ func TestInboxAndInvitationValidation(t *testing.T) {
 		t.Fatal("accepted a malformed code")
 	}
 }
+
+func TestFullInboxFitsTheResponseLimit(t *testing.T) {
+	items := make([]api.Request, 100)
+	for i := range items {
+		r := openRequest()
+		r.Status = api.RequestAnswered
+		r.Body = strings.Repeat("<", 8000) // worst-case JSON escaping
+		r.Answer = &api.Answer{Body: r.Body, Responder: api.Person{ID: personID}}
+		items[i] = r
+	}
+	got, err := serveJSON(t, 200, api.InboxResponse{Items: items}).Inbox(context.Background(), "s")
+	if err != nil || len(got.Items) != 100 {
+		t.Fatal(err)
+	}
+	if _, err := serveJSON(t, 200, items[0]).Request(context.Background(), "s", reqID); err != nil {
+		t.Fatal(err)
+	}
+}

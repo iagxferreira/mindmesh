@@ -111,5 +111,14 @@ following the `Fast Track — Desktop Inbox` design. It refreshes every 10 secon
 while visible (no websockets yet). Admins manage members and invitations; the
 sign-in screens add "Join with invite code" and the forced password change.
 
+### Amendments (2026-12-07)
+
+- `answer` and `decline` accept bodies up to 64 KiB; other endpoints keep 16 KiB.
+- The client accepts up to 12 MiB for the inbox list only (1 MiB elsewhere).
+- Reusing the current password is `400 VALIDATION_ERROR` (`fields.newPassword`).
+- Deferring a closed request is `409 REQUEST_NOT_OPEN`; a past `until` is `400`.
+- Password change may use narrow functions bound to the caller's live session.
+- Joining works when self-service registration is disabled.
+
 **Not in v1:** delegation to workers, knowledge evidence or publishing, OS
 notifications, comments or threads.
