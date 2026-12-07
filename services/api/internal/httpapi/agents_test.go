@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -125,5 +126,38 @@ func TestAgentEndpoints(t *testing.T) {
 func TestKnownScopesMatchTheSharedContract(t *testing.T) {
 	if !slices.Equal(usecase.Scopes, api.AgentScopes) {
 		t.Fatal(usecase.Scopes, api.AgentScopes)
+	}
+}
+
+func TestAgentRoutesAuthenticateBeforeInspectingRequests(t *testing.T) {
+	for _, failure := range []error{usecase.ErrUnauthenticated, errors.New("database unavailable")} {
+		store := &agentStore{}
+		config := agentConfig(t, store)
+		config.Session.Sessions = &sessions{err: failure}
+		h := New(config)
+		token, _, _ := security.Tokens{}.NewToken()
+		agentToken, _, _ := security.AgentTokens{}.NewToken()
+		for _, route := range [][2]string{
+			{"POST", "/v1/agents"},
+			{"GET", "/v1/agents"},
+			{"POST", "/v1/agents/malformed/credential"},
+			{"DELETE", "/v1/agents/malformed"},
+		} {
+			for _, query := range []string{"", "?ownerId=foreign"} {
+				for _, body := range []string{"{", strings.Repeat("x", maxBodyBytes+1)} {
+					for _, bearerToken := range []string{"", agentToken, token} {
+						status, code := 401, api.CodeUnauthenticated
+						if bearerToken == token && failure != usecase.ErrUnauthenticated {
+							status, code = 500, api.CodeInternalError
+						}
+						w := call(h, route[0], route[1]+query, body, "Authorization", "Bearer "+bearerToken)
+						expectError(t, w, status, code)
+					}
+				}
+			}
+		}
+		if store.writes != 0 {
+			t.Fatal("unauthenticated request reached agent storage")
+		}
 	}
 }
