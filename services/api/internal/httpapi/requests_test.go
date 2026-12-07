@@ -69,6 +69,12 @@ func TestRequestEndpoints(t *testing.T) {
 		expectError(t, call(h, "POST", base+"/defer", body, auth...), 400, api.CodeValidationError)
 	}
 	expectError(t, call(h, "POST", base+"/answer", `{"body":" "}`, auth...), 400, api.CodeValidationError)
+	long := `{"body":"` + strings.Repeat("\u6f22", 8000) + `"}`
+	if w := call(h, "POST", base+"/answer", long, auth...); w.Code != 200 {
+		t.Fatal("long answer rejected:", w.Code)
+	}
+	huge := `{"body":"` + strings.Repeat("a", 64<<10) + `"}`
+	expectError(t, call(h, "POST", base+"/answer", huge, auth...), 413, api.CodeValidationError)
 	expectError(t, call(h, "POST", base+"/decline", `{"body":"x"}`, auth...), 400, api.CodeValidationError)
 	for failure, want := range map[error]struct {
 		status int

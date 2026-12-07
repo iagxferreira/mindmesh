@@ -36,7 +36,7 @@ func (s *server) request(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) answerRequest(w http.ResponseWriter, r *http.Request) {
 	var in api.AnswerRequest
-	if !decode(w, r, &in) {
+	if !decodeLimit(w, r, &in, maxAnswerBytes) {
 		return
 	}
 	s.writeRequest(w, r)(s.Respond.Answer(r.Context(), bearer(r), r.PathValue("id"), in.Body))
@@ -44,7 +44,7 @@ func (s *server) answerRequest(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) declineRequest(w http.ResponseWriter, r *http.Request) {
 	var in api.DeclineRequest
-	if !decode(w, r, &in) {
+	if !decodeLimit(w, r, &in, maxAnswerBytes) {
 		return
 	}
 	s.writeRequest(w, r)(s.Respond.Decline(r.Context(), bearer(r), r.PathValue("id"), in.Reason))
