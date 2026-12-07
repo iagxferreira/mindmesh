@@ -47,7 +47,7 @@ func sessionConfig(t *testing.T, store *sessions) Config {
 	config.Login, config.LoginLimit = login, 1
 	config.Session = &usecase.GetSession{Sessions: store, Tokens: security.Tokens{}, Now: clock}
 	config.Logout = &usecase.Logout{Sessions: store, Tokens: security.Tokens{}}
-	config.Inbox = &usecase.ListFastTrackRequests{Sessions: config.Session}
+	config.Inbox = &usecase.ListFastTrackRequests{Sessions: config.Session, Requests: &requestStore{}, Now: clock}
 	return config
 }
 

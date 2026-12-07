@@ -425,7 +425,7 @@ func TestBootstrapPrivileges(t *testing.T) {
 		t.Fatal("a runtime or function role owns relations")
 	}
 	if count(t, admin, `SELECT count(*) FROM pg_class WHERE relnamespace = 'app'::regnamespace
-		AND relname IN ('tenants','users','sessions','agents','invitations') AND relrowsecurity AND relforcerowsecurity`) != 5 {
+		AND relname IN ('tenants','users','sessions','agents','invitations','requests','request_deferrals') AND relrowsecurity AND relforcerowsecurity`) != 7 {
 		t.Fatal("RLS not forced")
 	}
 

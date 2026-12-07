@@ -1,0 +1,84 @@
+package httpapi
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"mindmesh.local/api/internal/security"
+	"mindmesh.local/api/internal/usecase"
+	"mindmesh.local/shared/api"
+)
+
+// requestStore is empty for listings and records deferrals.
+type requestStore struct {
+	deferred []*time.Time
+	err      error
+}
+
+func sampleRequest() usecase.Request {
+	return usecase.Request{ID: agentID, Status: "open", Title: "t", Body: "b", AgentID: agentID, Owner: usecase.Person{ID: agentID}, CreatedAt: clock()}
+}
+
+func (r *requestStore) ListRequests(context.Context, usecase.Viewer, int) ([]usecase.Request, error) {
+	return nil, r.err
+}
+func (r *requestStore) FindRequest(context.Context, usecase.Viewer, string) (usecase.Request, error) {
+	return sampleRequest(), r.err
+}
+func (r *requestStore) CloseRequest(context.Context, usecase.Viewer, string, string, string) (usecase.Request, error) {
+	return sampleRequest(), r.err
+}
+func (r *requestStore) DeferRequest(_ context.Context, _ usecase.Viewer, _ string, until *time.Time) (usecase.Request, error) {
+	r.deferred = append(r.deferred, until)
+	return sampleRequest(), r.err
+}
+func (r *requestStore) ListTeammates(context.Context, usecase.AgentIdentity) ([]usecase.Teammate, error) {
+	return nil, r.err
+}
+func (r *requestStore) CreateRequest(context.Context, usecase.AgentIdentity, usecase.NewRequest, int) (usecase.Request, error) {
+	return sampleRequest(), r.err
+}
+func (r *requestStore) FindAgentRequest(context.Context, usecase.AgentIdentity, string) (usecase.Request, error) {
+	return sampleRequest(), r.err
+}
+
+func TestRequestEndpoints(t *testing.T) {
+	token, _, _ := security.Tokens{}.NewToken()
+	auth := []string{"Authorization", "Bearer " + token}
+	store := &requestStore{}
+	config := workspaceConfig(t, &workspace{role: "member"})
+	config.Respond.Requests = store
+	h := New(config)
+	base := "/v1/fast-track/requests/" + agentID
+	want := `{"id":"` + agentID + `","status":"open","title":"t","body":"b","requester":{"agentId":"` + agentID +
+		`","agentName":"","ownerId":"` + agentID + `","ownerName":""},"addressee":null,"answer":null,"deferredUntil":null,"createdAt":"2026-12-07T12:00:00Z"}`
+	if w := call(h, "GET", base, "", auth...); w.Code != 200 || strings.TrimSpace(w.Body.String()) != want {
+		t.Fatal(w.Code, w.Body)
+	}
+	for _, body := range []string{`{"until":null}`, `{"until":"2026-12-08T12:00:00Z"}`, `{"until":"2026-12-08T09:00:00.5-03:00"}`} {
+		if w := call(h, "POST", base+"/defer", body, auth...); w.Code != 200 {
+			t.Fatal(body, w.Code, w.Body)
+		}
+	}
+	if len(store.deferred) != 3 || store.deferred[0] != nil || store.deferred[1] == nil {
+		t.Fatal(store.deferred)
+	}
+	for _, body := range []string{`{}`, `{"until":""}`, `{"until":5}`, `{"until":"tomorrow"}`, `{"until":"2027-12-08T12:00:00Z"}`} {
+		expectError(t, call(h, "POST", base+"/defer", body, auth...), 400, api.CodeValidationError)
+	}
+	expectError(t, call(h, "POST", base+"/answer", `{"body":" "}`, auth...), 400, api.CodeValidationError)
+	expectError(t, call(h, "POST", base+"/decline", `{"body":"x"}`, auth...), 400, api.CodeValidationError)
+	for failure, want := range map[error]struct {
+		status int
+		code   string
+	}{
+		usecase.ErrNotFound:       {404, api.CodeNotFound},
+		usecase.ErrForbidden:      {403, api.CodeForbidden},
+		usecase.ErrRequestNotOpen: {409, api.CodeRequestNotOpen},
+	} {
+		store.err = failure
+		expectError(t, call(h, "POST", base+"/answer", `{"body":"x"}`, auth...), want.status, want.code)
+	}
+}

@@ -131,7 +131,8 @@ func serve(ctx context.Context, env func(string) string) error {
 		Login:   login,
 		Session: session,
 		Logout:  &usecase.Logout{Sessions: store, Tokens: tokens},
-		Inbox:   &usecase.ListFastTrackRequests{Sessions: session},
+		Inbox:   &usecase.ListFastTrackRequests{Sessions: session, Requests: store, Now: time.Now},
+		Respond: &usecase.RespondToRequest{Sessions: session, Requests: store, Now: time.Now},
 		Agents: httpapi.Agents{
 			Create: &usecase.CreateAgent{Sessions: session, Agents: store, Tokens: agentTokens, Now: time.Now},
 			List:   &usecase.ListAgents{Sessions: session, Agents: store},
@@ -147,6 +148,7 @@ func serve(ctx context.Context, env func(string) string) error {
 			Agents: store, Tokens: agentTokens, Throttle: httpapi.NewAgentThrottle(time.Now), Now: time.Now,
 		},
 		WhoAmI:        &usecase.WhoAmI{Profiles: store},
+		AgentRequests: &usecase.AgentRequests{Requests: store, Now: time.Now},
 		Ready:         store.Ready,
 		RegisterLimit: c.registerLimit,
 		LoginLimit:    c.loginLimit,

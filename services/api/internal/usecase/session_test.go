@@ -97,7 +97,7 @@ func TestSessionUseCases(t *testing.T) {
 	now := fixed
 	accounts := &fakeAccounts{session: Session{ExpiresAt: fixed.Add(time.Second)}}
 	get := &GetSession{Sessions: accounts, Tokens: fakeDigester{}, Now: func() time.Time { return now }}
-	list := &ListFastTrackRequests{Sessions: get}
+	list := &ListFastTrackRequests{Sessions: get, Requests: &fakeRequests{}, Now: get.Now}
 
 	if _, err := get.Execute(ctx, "ok"); err != nil {
 		t.Fatal(err)
