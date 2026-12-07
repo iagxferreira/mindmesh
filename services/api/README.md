@@ -1,6 +1,17 @@
 # Mindmesh API
 
-Independent Go module: build and test from this directory with `GOWORK=off`.
+Independent Go module (the Makefile sets `GOWORK=off`). `make` lists targets.
+
+```sh
+make check              # gofmt check, vet, tests that need no database
+make build              # bin/mindmesh-api
+make migrate            # needs the migration variables below
+make run                # needs DATABASE_URL
+make test-integration   # needs MINDMESH_TEST_DATABASE_URL (disposable cluster)
+make docker-build       # runtime image; docker-build-test for the test image
+```
+
+There are no database init scripts: `migrate` creates every role.
 
 ## Database
 
