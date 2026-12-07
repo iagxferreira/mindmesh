@@ -68,3 +68,10 @@ Verify login is required after restart and no credentials appear in storage or
 logs. Test Tab/Shift-Tab/Enter, pending controls, expired sessions, duplicate slug,
 changing server, and failed revocation. Record the platform/WebKit/Wails versions.
 Browser results cannot mark this checklist complete.
+
+## Add Mindmesh to the Linux app launcher
+
+`make install-app` builds the app and installs it for the current user as
+`~/.local/bin/mindmesh-desktop`, with its icon and `.desktop` entries, so the
+launcher, dock and Alt-Tab show the Mindmesh icon (also for `make dev`).
+`make uninstall-app` removes them.
