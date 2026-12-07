@@ -14,9 +14,11 @@ conflict before making an architectural or security-sensitive change.
 
 ## Scope and approval
 
-The first slice is tenant registration, login/logout, and a protected, empty
-Fast Track screen. Do not implement workers, knowledge, invitations, billing,
-or web administration as part of this slice.
+The first slice (registration, login/logout, protected Fast Track) and the
+agent/MCP connection are built. The approved current slice is members (invite
+codes and admin-created accounts) and the Fast Track ask/answer loop, per
+`docs/contracts/fast-track-v1.md`. Do not implement workers, knowledge, billing,
+or web administration.
 
 **The user approved implementation and the three planned agent launches on
 2026-12-07.** Creating or updating further plans/definitions does not authorize
