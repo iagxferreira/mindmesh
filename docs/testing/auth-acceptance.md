@@ -31,7 +31,7 @@ Run from `tests/integration`:
 make help
 make test
 make vet
-GOWORK=off go test -race ./...
+make race
 ```
 
 `make` defaults to help. `make test` compiles the entire harness but runs **only**
@@ -48,7 +48,9 @@ Live entry points **fail**, rather than skip, when their configuration is absent
 | --- | --- |
 | `make live-http` | `MINDMESH_ACCEPTANCE=isolated`, `MINDMESH_API_URL` |
 | `make live-pg` | HTTP requirements plus `MINDMESH_DB_FIXTURES=allow` and all three role URLs below |
-| `make acceptance` | All HTTP/PG requirements; HTTP then PostgreSQL, serialized even under `make -j` |
+| `make live-agents` | Same isolated HTTP/PG prerequisites; real agent migration and MCP endpoint required |
+| `make live-cli` | Same isolated HTTP/PG prerequisites plus `MINDMESH_CLI_BINARY`, an absolute executable path |
+| `make acceptance` | All HTTP/PG requirements; HTTP, PostgreSQL, then agents/MCP, serialized even under `make -j` |
 | `make live-rate-login` / `make live-rate-register` | HTTP requirements plus `MINDMESH_RATE_LIMIT_ATTEMPTS=1..1000`; run separately with fresh limiter state |
 
 Go must be available; API/PostgreSQL must already be running and migrated.
@@ -65,16 +67,20 @@ make -C tests/integration acceptance
 ```
 
 Do **not** label `make -C tests/integration test` as completed acceptance.
-Rate-limit phases remain separate from `acceptance` because they saturate a
-limiter and require an operator-controlled reset between phases. Browser/native,
-outage, and Docker evidence remain separate as well.
+The auth rate-limit phases remain separate from `acceptance` because they
+saturate a peer limiter and require an operator-controlled reset between phases.
+The agent suite does exercise its own newly created agent's per-agent limiter;
+that cannot throttle other agents. CLI remains a separate target because it
+requires a built binary. Browser/native, outage, and Docker evidence also remain
+separate. See [Agent and CLI acceptance](agent-acceptance.md).
 
 Make entry-point verification (2026-12-07): `make`, `make test`, and `make vet`
 passed locally. Eight negative preflight cases rejected missing opt-in/API URL,
 missing fixture opt-in or each of the three role URLs, missing rate budget,
 and an over-limit budget. Each returned nonzero before any Go test/live request;
 a credential sentinel supplied to those cases did not appear in diagnostics.
-No live HTTP/PostgreSQL run was performed. This QA branch's default shared
+No live HTTP/PostgreSQL run was performed during that preflight verification.
+Subsequent live evidence is recorded in the review documents. This QA branch's default shared
 replacement still references foundation code, so diagnostic `FINDING` logs from
 `make test` do not reopen the fixes independently verified against `b393a46`;
 see `review-auth-acceptance.md` for the temporary-modfile fix evidence.
@@ -82,7 +88,8 @@ see `review-auth-acceptance.md` for the temporary-modfile fix evidence.
 Go is pinned to 1.27.2. The module consumes `mindmesh.local/shared` through
 `replace ... => ../../packages/go`. Coordinator may add this module to root
 `go.work`; `GOWORK=off` keeps these commands independently reproducible.
-pgx v5.7.6 is pinned for direct database checks; no HTTP test framework is used.
+pgx v5.7.6 is pinned for direct database checks and MCP Go SDK v1.9.0 for
+protocol/stdio checks; no HTTP test framework is used.
 
 ## Real HTTP phase
 
