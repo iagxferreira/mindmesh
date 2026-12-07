@@ -18,7 +18,52 @@ This monorepo uses Go 1.27.2, Node 26.12.0, Wails v2.17.1, and PostgreSQL.
 Each Go module supports `GOWORK=off go test ./...` from its directory.
 The root `go.work` links the local modules; it is not a root Go module.
 
-Docker/Compose run instructions will land with the container-execution feature.
+## Command entrypoints
+
+Run `make help` for the common entrypoints. Use `mise exec -- make <target>` if
+your shell has not activated the pinned tools.
+
+| Command | Purpose |
+| --- | --- |
+| `make doctor` | Check tools, Docker daemon, and native prerequisites without installing anything |
+| `make setup` | Install locked frontend dependencies |
+| `make install` / `make update` / `make uninstall` | Install, update (fast-forward pull + reinstall) or remove the `mindmesh` CLI in `~/.local/bin` |
+| `make up` | Build/start the containerized API and PostgreSQL with migrations/readiness |
+| `make down` | Stop containers without deleting database data |
+| `make logs` / `make ps` | Inspect running services |
+| `make migrate` | Explicitly run the migration service |
+| `make desktop-dev` | Run the native desktop app against the selected server |
+| `make api-run` | Run only the Go API on the host |
+| `make test` / `make check` | Run local tests and static/build checks |
+| `make test-ui` / `make test-visual` | Run behavior checks or compare reviewed visual baselines |
+| `make test-integration` | Run explicitly opted-in real-database acceptance tests |
+| `make docker-build` | Build the API runtime image |
+| `make env` | Create `.env` with random local secrets (never overwrites) |
+| `make test-api-docker` | Run backend tests in Docker against a disposable PostgreSQL |
+
+Module Makefiles also work independently, for example
+`make -C services/api test` and `make -C apps/desktop test-ui`.
+Commands requiring feature code become executable once their dependent feature
+branches are integrated; they are not evidence those checks have passed.
+
+## Running the stack with Docker
+
+```sh
+make env    # once: writes .env from .env.example's variables with random values
+make up     # builds the API image, starts PostgreSQL, migrates, waits for /readyz
+curl -fsS http://127.0.0.1:8080/readyz
+make down   # stops containers; the db-data volume is kept
+```
+
+`compose.yaml` runs three services. `db` is PostgreSQL 18.7; it is not published
+to the host. `migrate` is a one-shot job; it is the only service with the
+superuser credential, and it creates the restricted `mindmesh_api` role. `api`
+runs as non-root with a read-only filesystem and dropped capabilities, and is
+published on loopback only. The `test` profile adds a separate tmpfs-backed
+`db-test` and the `api-test` image. Never run `docker compose down -v`: it deletes
+the database. API variables are documented in
+[`services/api/README.md`](services/api/README.md).
+
 Native Linux Wails builds additionally require GTK3 and the supported WebKitGTK
 development packages. Browser-based Playwright checks do not replace native
 desktop checks.
