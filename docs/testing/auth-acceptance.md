@@ -11,8 +11,8 @@ Never point these commands at a shared pilot/production server.
 | Layer | What it proves | Current evidence |
 | --- | --- | --- |
 | Local Go diagnostics | Shared client behavior against controlled HTTP responses; harness compiles | Executed; findings below |
-| Real HTTP API + PostgreSQL | Actual auth contract, races, tenant identity and revocation | Blocked: no running API/PostgreSQL |
-| Direct PostgreSQL | Runtime-role RLS, pooled reuse, privileged functions, fixture expiry | Blocked: PostgreSQL unavailable |
+| Real HTTP API + PostgreSQL | Actual auth contract, races, tenant identity and revocation | Coordinator reports 4/4 normal HTTP tests passed against host-run API `1da6eff` |
+| Direct PostgreSQL | Runtime-role RLS, pooled reuse, privileged functions, fixture expiry | Coordinator reports 3/3 passed on corrected scratch harness with user-space PostgreSQL 18.7 |
 | Real Go desktop bridge + API | Private token ownership, state clearing, guarded navigation seam | Not implemented/executed here; awaiting integrated desktop |
 | Playwright browser adapter | React behavior and reviewed visuals with deterministic fixtures | Frontend owner; no results reviewed yet |
 | Native Wails smoke | Real IPC/window/runtime behavior | Blocked: GTK/WebKit/native dependencies unavailable |
@@ -89,12 +89,26 @@ pgx v5.7.6 is pinned for direct database checks; no HTTP test framework is used.
 Prerequisites:
 
 - API built from integrated reviewed branches, migrated isolated PostgreSQL.
-- Registration enabled; API clock within 60 seconds of test host clock.
+- API configured with `MINDMESH_REGISTRATION_ENABLED=true`; API clock within
+  60 seconds of test host clock.
 - Registration/login limiter configured with sufficient capacity for the normal
   suite (allow at least 100 attempts), then reset/restarted for the dedicated
   rate-limit phase. Do not disable the limiter in the released application.
 - HTTPS with normal certificate validation, or a loopback development API.
   Tests do not disable TLS verification or follow redirects.
+
+Set these on the **API process**, not merely in the test runner's environment:
+
+```sh
+MINDMESH_REGISTRATION_ENABLED=true
+MINDMESH_REGISTER_RATE_PER_MINUTE=1000
+MINDMESH_LOGIN_RATE_PER_MINUTE=1000
+```
+
+These are the coordinator's normal-acceptance settings. Backend defaults are
+5 registration and 10 login attempts per minute per peer address; those defaults
+are too low for the combined normal suite. The raised limits do **not** provide
+rate-limit enforcement evidence.
 
 Provide configuration through environment, without checking secret env files
 into Git, embedding passwords in shell history, or recording environment dumps.
@@ -121,8 +135,9 @@ Normal suite verifies:
   validation, and JSON bodies rejected on no-body protected endpoints.
 - Valid 12/128 UTF-8-byte password boundaries, with significant whitespace.
 
-Rate limiting is intentionally a separate disruptive run. Start with a fresh
-limiter configured to trip within the chosen bounded budget:
+Rate limiting is intentionally a separate disruptive run. Use fresh API limiter
+state with the **default** registration/login limits (5/10 per minute per peer),
+not the raised normal-acceptance values, and reset between the two probes:
 
 ```sh
 export MINDMESH_RATE_LIMIT_ATTEMPTS=30
@@ -148,8 +163,25 @@ connection URLs:
   expire this suite's tokens, and temporarily grant/assume the runtime role
   within a transaction. Never pass this URL to the API runtime container.
 - `MINDMESH_UNRELATED_DATABASE_URL`: precreated unrelated least-privilege login
-  that must not execute auth functions. Optional configuration causes that
-  particular test to skip, not to pass.
+  with **CONNECT only**, which must not access the auth schema/functions.
+  Optional configuration causes direct Go invocation of that particular test
+  to skip, not to pass; Make live targets require it.
+
+The migration revokes all database privileges from `PUBLIC`. Without an explicit
+CONNECT grant, an unrelated login is refused before function probes can run.
+Create the isolated fixture through the fixture administrator, for example:
+
+```sql
+CREATE ROLE mm_unrelated LOGIN PASSWORD '<securely-supplied-fixture-password>';
+GRANT CONNECT ON DATABASE mindmesh TO mm_unrelated;
+```
+
+Use the actual disposable database name and supply its password securely;
+the string above is a placeholder, not a development credential. Grant **no**
+schema USAGE, function EXECUTE, role membership, or table permissions. This
+allows the login to connect so the existing hard `42501` auth-call denials are
+exercised. Coordinator also observed connection refusal without CONNECT;
+that stronger database-entry restriction does not replace the execution checks.
 
 Do not include values in test reports. The fixture URL's powers are intentionally
 different from the role whose RLS behavior is tested.
@@ -188,12 +220,22 @@ Checks:
 - Expire exactly one freshly created session using SHA-256 of its private token;
   session/inbox/logout must all return `401`. No global time manipulation.
 
-Schema adapter assumptions to confirm against completed migrations:
-`public.tenants(id,slug)`, `public.users(id,tenant_id,name,password_hash)`,
-`public.sessions(tenant_id,token_hash,expires_at)`, and `app.tenant_id`.
-The GUC and function signatures are frozen; physical table/column assumptions
-need backend confirmation. Adapt only QA fixtures, never frozen contracts
-or another owner's SQL.
+Schema mapping confirmed by the coordinator's run against backend `1da6eff`:
+`app.tenants(id,slug)`, `app.users(id,tenant_id,name,password_hash)`,
+`app.sessions(tenant_id,token_hash,expires_at)`, and GUC `app.tenant_id`.
+QA fix `35a55a4` replaces the original incorrect `public` fixture references,
+including dynamic count queries and regclass inspection. No backend schema,
+frozen contract, or security policy was changed.
+
+Coordinator-run evidence: original harness `22dc579` passed HTTP 4/4 but failed
+PostgreSQL 2/3 because of the schema assumption and missing unrelated CONNECT
+grant. A scratch copy with exactly these fixture corrections passed all seven
+normal live tests, including the rollback-only runtime write-policy positive
+control. API log scan reportedly found zero occurrences of any password.
+This was a **host-run real Go API and user-space PostgreSQL 18.7**, migrated
+with `mindmesh-api migrate`, not Docker and not the desktop bridge/native app.
+QA did not rerun those live services in this worktree; see
+`review-auth-acceptance.md` for provenance and remaining checks.
 
 ### Remaining database coverage
 

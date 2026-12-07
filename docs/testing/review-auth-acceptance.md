@@ -24,7 +24,7 @@ No remote is configured; this is a local PR description, not a hosted PR.
 
 ## Verification
 
-Executed from `tests/integration` on Go 1.27.2:
+Initial QA-local verification from `tests/integration` on Go 1.27.2:
 
 ```sh
 GOWORK=off go mod tidy
@@ -39,6 +39,43 @@ default opt-in gates. No claim of API auth, RLS, native IPC, Playwright, Docker,
 visual acceptance, or production readiness follows from these results.
 Docker and `psql` were not found in PATH; no PostgreSQL/API service was supplied.
 GTK/WebKit unavailable as reported by coordinator; native check blocked.
+
+### Subsequent coordinator-run live evidence
+
+Coordinator reported running `make acceptance` from harness `22dc579` against
+the real host-run API built from backend branch `feat/api-container`, commit
+`1da6eff`, and a disposable user-space **PostgreSQL 18.7**. Migrations were run
+with the actual `mindmesh-api migrate`. API process configuration enabled
+registration and raised registration/login limits to 1000/minute for the normal
+suite (defaults are 5/10 per minute per peer address).
+
+- Original HTTP phase: **4/4 passed unchanged**.
+- Original PostgreSQL phase: **2/3 failed on harness/fixture mismatches**, not
+  observed security defects: tables are in `app`, not `public`; the unrelated
+  login lacked CONNECT because the migration revokes database access from PUBLIC.
+- Coordinator reran a scratch copy with only the `app` schema mapping and a
+  CONNECT-only unrelated fixture role: **all seven normal live tests passed**:
+  `TestLiveAuthLifecycle`, `TestLivePasswordBytesAndWhitespace`,
+  `TestLiveUnauthenticatedAndStrictJSON`, `TestLiveRegistrationRace`,
+  `TestLivePostgresIsolationAndExpiry`, `TestLiveBootstrapPrivileges`, and
+  `TestLiveUnrelatedRoleDenied`.
+- This includes the rollback-only runtime write-policy positive control,
+  pooled reuse, expiry/revocation, function privilege checks, and hard unrelated
+  role `42501` denials. Coordinator reported zero occurrences of any password
+  in the API log and connection refusal before unrelated CONNECT was granted.
+
+QA applied the same schema correction in `35a55a4`, documented the CONNECT-only
+fixture, then ran `make test` and `make vet`: both passed. These local commands
+compile/check the harness and run diagnostics only; they are **not** a repeat of
+the coordinator's live run. This branch still uses foundation shared code by
+default, so its diagnostic findings are expected historical behavior; the
+independent `b393a46` fix evidence below remains valid.
+
+Evidence provenance: the seven live passes and log scan are **coordinator-reported
+scratch-run results**, not independently rerun by QA on the corrected commit.
+No Docker runtime/image, desktop bridge, native Wails app, browser visuals,
+outage checks, or separate default-limit rate probes were validated by this run.
+Those remain pending; raised limiter settings do not prove rate enforcement.
 
 ## Findings for coordinator-owned shared client
 
@@ -122,18 +159,18 @@ assertions are the evidence here. This QA branch still points at the original
 foundation shared module by default until coordinator integration. Re-running
 without the temporary replacement does **not** test `b393a46`.
 No shared source, committed `go.mod`, or other agents' work was modified.
-Live API/PostgreSQL, bridge, browser/native, and Docker checks remain blocked or
-pending exactly as listed above.
+Live services were unavailable during that QA-local recheck. Subsequent
+coordinator-run HTTP/PostgreSQL evidence is recorded above; bridge,
+browser/native, and Docker checks remain pending.
 
 ## Risks / review questions
 
 - Live tests deliberately mutate only isolated uniquely named data. Fixtures
   persist for inspection; there is no automatic cleanup/reset.
-- Verify physical SQL names against completed migrations before live execution.
-  Contract signatures/GUC are frozen, not permission to redesign storage.
-- Temporary rollback-only write grants require a positive runtime write policy
-  control. If runtime policies are SELECT-only by design, resolve this test
-  applicability explicitly rather than weakening policies to satisfy QA.
+- Physical SQL names are now aligned with the coordinator-tested backend.
+  Contract signatures/GUC remain frozen, not permission to redesign storage.
+- Rollback-only runtime write-policy positive control passed in the reported
+  scratch run; no production runtime grants/policies were weakened to satisfy QA.
 - Login enumeration check compares bodies, not statistically reliable timing;
   inspect dummy-hash path separately.
 - Rate-limit phases require a separately reset disposable limiter. Missing fault-injection,
@@ -148,8 +185,9 @@ pending exactly as listed above.
 - [x] Secrets suppressed from harness failure diagnostics.
 - [x] Live mutation requires explicit isolated-deployment opt-in.
 - [x] Shared-client findings independently reproduced and documented.
-- [ ] Real API/PostgreSQL lifecycle and security tests executed.
-- [ ] Database fixture names/role grants confirmed; full RLS evidence reviewed.
+- [x] Seven normal real API/PostgreSQL tests executed by coordinator on corrected scratch harness.
+- [x] Database schema/CONNECT fixture corrections documented; hard checks preserved.
+- [ ] Full remaining RLS matrix and fault-injection evidence reviewed.
 - [ ] Real Go bridge, Playwright behavior and visual baselines reviewed.
 - [ ] Native smoke completed on supported GUI host.
 - [ ] Docker/readiness/migration isolation and outage checks executed.
