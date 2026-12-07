@@ -144,7 +144,12 @@ $XDG_CONFIG_HOME/mindmesh/credentials/<tenant-slug>/<agent-id>.json    metadata
 
 ## CLI bridge
 
-`mindmesh mcp --agent <agent-id>` is a stdio MCP server that forwards every
-JSON-RPC message unchanged to `<server>/mcp`, adding the bearer header. stdout
-carries only protocol messages; diagnostics go to stderr without secrets.
-Redirects are refused, so the token is never sent to another origin.
+`mindmesh mcp --agent <agent-id>` is a stdio MCP server. It connects to
+`<server>/mcp` as an MCP client with the bearer header, lists the server's tools
+at startup, re-exposes them over stdio and forwards each tool call with its raw
+arguments and result unchanged. Both sides use the Go SDK, so each speaks a
+correctly negotiated protocol version (a byte-level proxy cannot set the
+per-request protocol headers for clients that negotiate with `initialize`).
+Only tools are bridged in v1. stdout carries only protocol messages;
+diagnostics go to stderr without secrets. Redirects are refused, so the token
+is never sent to another origin.
