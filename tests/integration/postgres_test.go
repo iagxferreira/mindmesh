@@ -73,7 +73,7 @@ func countVisible(t *testing.T, ctx context.Context, tx pgx.Tx, table, id string
 	t.Helper()
 	// table is a fixed internal literal; never accept identifiers from environment.
 	var count int
-	if err := tx.QueryRow(ctx, "SELECT count(*) FROM public."+table+" WHERE id=$1", id).Scan(&count); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM app."+table+" WHERE id=$1", id).Scan(&count); err != nil {
 		t.Fatal("runtime metadata read failed (details withheld)")
 	}
 	if count != want {
@@ -99,7 +99,7 @@ func TestLivePostgresIsolationAndExpiry(t *testing.T) {
 	for _, table := range []string{"tenants", "users", "sessions"} {
 		var force, enabled, owns bool
 		err := pool.QueryRow(ctx, `SELECT relforcerowsecurity, relrowsecurity, relowner=(SELECT oid FROM pg_roles WHERE rolname=current_user)
-			FROM pg_class WHERE oid=$1::regclass`, "public."+table).Scan(&force, &enabled, &owns)
+			FROM pg_class WHERE oid=$1::regclass`, "app."+table).Scan(&force, &enabled, &owns)
 		if err != nil || !force || !enabled || owns {
 			t.Fatalf("%s must have forced/enabled RLS and non-owner runtime", table)
 		}
@@ -107,18 +107,18 @@ func TestLivePostgresIsolationAndExpiry(t *testing.T) {
 	// Ensure exactly one record of each kind before issuing more sessions.
 	var tenants, users, sessions int
 	err = admin.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM public.tenants WHERE id=$1),
-		(SELECT count(*) FROM public.users WHERE tenant_id=$1),
-		(SELECT count(*) FROM public.sessions WHERE tenant_id=$1)`, a.Tenant.ID).Scan(&tenants, &users, &sessions)
+		(SELECT count(*) FROM app.tenants WHERE id=$1),
+		(SELECT count(*) FROM app.users WHERE tenant_id=$1),
+		(SELECT count(*) FROM app.sessions WHERE tenant_id=$1)`, a.Tenant.ID).Scan(&tenants, &users, &sessions)
 	if err != nil || tenants != 1 || users != 1 || sessions != 1 {
 		t.Fatal("registration did not create exactly one tenant/admin/session")
 	}
 	status, hdr, data := h.request(t, "POST", "/v1/auth/register", encode(input(a.Tenant.Slug, passwordB)), "", nil)
 	errorBody(t, status, hdr, data, 409, api.CodeTenantSlugTaken)
 	err = admin.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM public.tenants WHERE slug=$1),
-		(SELECT count(*) FROM public.users WHERE tenant_id=$2),
-		(SELECT count(*) FROM public.sessions WHERE tenant_id=$2)`, a.Tenant.Slug, a.Tenant.ID).Scan(&tenants, &users, &sessions)
+		(SELECT count(*) FROM app.tenants WHERE slug=$1),
+		(SELECT count(*) FROM app.users WHERE tenant_id=$2),
+		(SELECT count(*) FROM app.sessions WHERE tenant_id=$2)`, a.Tenant.Slug, a.Tenant.ID).Scan(&tenants, &users, &sessions)
 	if err != nil || tenants != 1 || users != 1 || sessions != 1 {
 		t.Error("duplicate registration changed fixture cardinalities")
 	}
@@ -162,7 +162,7 @@ func TestLivePostgresIsolationAndExpiry(t *testing.T) {
 	}
 	tx := tenantTx(t, ctx, pool, "not-a-uuid")
 	var count int
-	err = tx.QueryRow(ctx, "SELECT count(*) FROM public.users").Scan(&count)
+	err = tx.QueryRow(ctx, "SELECT count(*) FROM app.users").Scan(&count)
 	if err == nil && count != 0 {
 		t.Error("invalid tenant context exposed users")
 	}
@@ -171,7 +171,7 @@ func TestLivePostgresIsolationAndExpiry(t *testing.T) {
 	// Runtime must not read hashes even in its own tenant.
 	tx = tenantTx(t, ctx, pool, a.Tenant.ID)
 	var hash string
-	if tx.QueryRow(ctx, "SELECT password_hash FROM public.users WHERE id=$1", a.User.ID).Scan(&hash) == nil {
+	if tx.QueryRow(ctx, "SELECT password_hash FROM app.users WHERE id=$1", a.User.ID).Scan(&hash) == nil {
 		t.Error("runtime can directly read password hashes")
 	}
 	_ = tx.Rollback(ctx)
@@ -185,23 +185,23 @@ func TestLivePostgresIsolationAndExpiry(t *testing.T) {
 	}
 	defer writeTx.Rollback(context.Background())
 	role := pgx.Identifier{runtimeRole}.Sanitize()
-	mustExec(t, ctx, writeTx, "GRANT UPDATE(name), DELETE ON public.users TO "+role)
+	mustExec(t, ctx, writeTx, "GRANT UPDATE(name), DELETE ON app.users TO "+role)
 	mustExec(t, ctx, writeTx, "SET LOCAL ROLE "+role)
 	mustExec(t, ctx, writeTx, "SELECT set_config('app.tenant_id',$1,true)", a.Tenant.ID)
-	tag, err := writeTx.Exec(ctx, "UPDATE public.users SET name=name WHERE id=$1", a.User.ID)
+	tag, err := writeTx.Exec(ctx, "UPDATE app.users SET name=name WHERE id=$1", a.User.ID)
 	if err != nil || tag.RowsAffected() != 1 {
 		t.Fatal("positive write control failed; cannot claim RLS write coverage")
 	}
-	tag, err = writeTx.Exec(ctx, "UPDATE public.users SET name=name WHERE id=$1", b.User.ID)
+	tag, err = writeTx.Exec(ctx, "UPDATE app.users SET name=name WHERE id=$1", b.User.ID)
 	if err != nil || tag.RowsAffected() != 0 {
 		t.Error("foreign update was not invisible under runtime role")
 	}
-	tag, err = writeTx.Exec(ctx, "DELETE FROM public.users WHERE id=$1", b.User.ID)
+	tag, err = writeTx.Exec(ctx, "DELETE FROM app.users WHERE id=$1", b.User.ID)
 	if err != nil || tag.RowsAffected() != 0 {
 		t.Error("foreign delete was not invisible under runtime role")
 	}
 	mustExec(t, ctx, writeTx, "SELECT set_config('app.tenant_id','',true)")
-	tag, err = writeTx.Exec(ctx, "UPDATE public.users SET name=name WHERE id=$1", a.User.ID)
+	tag, err = writeTx.Exec(ctx, "UPDATE app.users SET name=name WHERE id=$1", a.User.ID)
 	if err != nil || tag.RowsAffected() != 0 {
 		t.Error("missing-context update did not fail closed")
 	}
@@ -209,9 +209,9 @@ func TestLivePostgresIsolationAndExpiry(t *testing.T) {
 	// Exercise WITH CHECK by moving an own row to the foreign tenant. Composite
 	// constraints may also reject it, so inspect the PG error SQLSTATE.
 	mustExec(t, ctx, writeTx, "RESET ROLE")
-	mustExec(t, ctx, writeTx, "GRANT UPDATE(tenant_id) ON public.users TO "+role)
+	mustExec(t, ctx, writeTx, "GRANT UPDATE(tenant_id) ON app.users TO "+role)
 	mustExec(t, ctx, writeTx, "SET LOCAL ROLE "+role)
-	_, err = writeTx.Exec(ctx, "UPDATE public.users SET tenant_id=$1 WHERE id=$2", b.Tenant.ID, a.User.ID)
+	_, err = writeTx.Exec(ctx, "UPDATE app.users SET tenant_id=$1 WHERE id=$2", b.Tenant.ID, a.User.ID)
 	var pgErr interface{ SQLState() string }
 	if !errors.As(err, &pgErr) || pgErr.SQLState() != "42501" {
 		t.Error("WITH CHECK did not reject foreign tenant assignment with RLS/permission SQLSTATE")
@@ -220,7 +220,7 @@ func TestLivePostgresIsolationAndExpiry(t *testing.T) {
 
 	// Only this suite's freshly registered token is expired, by digest.
 	digest := sha256.Sum256([]byte(a.Token))
-	tag, err = admin.Exec(ctx, "UPDATE public.sessions SET expires_at=now()-interval '1 second' WHERE token_hash=$1 AND tenant_id=$2", digest[:], a.Tenant.ID)
+	tag, err = admin.Exec(ctx, "UPDATE app.sessions SET expires_at=now()-interval '1 second' WHERE token_hash=$1 AND tenant_id=$2", digest[:], a.Tenant.ID)
 	if err != nil || tag.RowsAffected() != 1 {
 		t.Fatal("cannot expire exactly one isolated session fixture")
 	}
