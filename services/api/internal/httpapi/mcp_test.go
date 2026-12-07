@@ -211,9 +211,20 @@ func TestMCPRoundTripWithSDKClient(t *testing.T) {
 	if got := a.InitializeResult().ProtocolVersion; got != "2026-07-28" {
 		t.Fatal("negotiated", got)
 	}
+	const wantInstructions = "This connection provides only the whoami tool.\n" +
+		"Call whoami once to verify the connected workspace and owner, using an empty object as input.\n" +
+		"It returns safe metadata about the agent, owner, and workspace.\n" +
+		"Question, knowledge, and approval tools are not available yet.\n" +
+		"Do not access or request credentials."
+	if got := a.InitializeResult().Instructions; got != wantInstructions {
+		t.Fatalf("initialize instructions = %q, want %q", got, wantInstructions)
+	}
 	tools, err := a.ListTools(ctx, nil)
 	if err != nil || len(tools.Tools) != 1 || tools.Tools[0].Name != "whoami" {
 		t.Fatal(tools, err)
+	}
+	if got := tools.Tools[0].Description; got != "Call once to verify the connected workspace and owner. Input is an empty object; returns safe agent, owner, and workspace metadata." {
+		t.Fatalf("whoami description = %q", got)
 	}
 	if hints := tools.Tools[0].Annotations; !hints.ReadOnlyHint || !hints.IdempotentHint {
 		t.Fatal(hints)

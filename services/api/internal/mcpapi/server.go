@@ -45,6 +45,11 @@ func NewHandler(whoami *usecase.WhoAmI, logger *slog.Logger) http.Handler {
 // another caller's identity.
 func newServer(identity usecase.AgentIdentity, whoami *usecase.WhoAmI, logger *slog.Logger, schemas *mcp.SchemaCache) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "mindmesh", Version: "0.1.0"}, &mcp.ServerOptions{
+		Instructions: "This connection provides only the whoami tool.\n" +
+			"Call whoami once to verify the connected workspace and owner, using an empty object as input.\n" +
+			"It returns safe metadata about the agent, owner, and workspace.\n" +
+			"Question, knowledge, and approval tools are not available yet.\n" +
+			"Do not access or request credentials.",
 		SupportedProtocolVersions: protocolVersions,
 		SchemaCache:               schemas,
 		Capabilities:              &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
@@ -52,7 +57,7 @@ func newServer(identity usecase.AgentIdentity, whoami *usecase.WhoAmI, logger *s
 	server.AddReceivingMiddleware(logToolCalls(identity.AgentID, logger))
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        toolWhoAmI,
-		Description: "Describe the connected agent, the person it acts for, and their workspace.",
+		Description: "Call once to verify the connected workspace and owner. Input is an empty object; returns safe agent, owner, and workspace metadata.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, api.WhoAmI, error) {
 		profile, err := whoami.Execute(ctx, identity)
