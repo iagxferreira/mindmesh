@@ -18,7 +18,12 @@ import (
 	"mindmesh.local/shared/api"
 )
 
-const maxResponseBytes = 1 << 20
+const (
+	maxResponseBytes = 1 << 20
+	// maxInboxBytes fits 100 requests at their maximum length, with every
+	// character JSON-escaped.
+	maxInboxBytes = 12 << 20
+)
 
 // Client is immutable after construction. The caller owns session token storage.
 type Client struct {
@@ -137,11 +142,15 @@ func (c *Client) do(ctx context.Context, method, path string, expectedStatus int
 		return fmt.Errorf("cannot reach Mindmesh server: %w", err)
 	}
 	defer res.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes+1))
+	limit := maxResponseBytes
+	if method == http.MethodGet && path == requestsPath {
+		limit = maxInboxBytes
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, int64(limit)+1))
 	if err != nil {
 		return errors.New("cannot read server response")
 	}
-	if len(data) > maxResponseBytes {
+	if len(data) > limit {
 		return errors.New("server response exceeds size limit")
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {

@@ -22,8 +22,26 @@ func validateResponse(output any) error {
 	case *api.Session:
 		valid = validSession(*result)
 	case *api.InboxResponse:
-		// No request item schema exists in this first slice.
-		valid = result.Items != nil && len(result.Items) == 0
+		valid = result.Items != nil
+		for _, item := range result.Items {
+			valid = valid && validRequest(item)
+		}
+	case *api.Request:
+		valid = validRequest(*result)
+	case *api.Member:
+		valid = validMember(*result)
+	case *api.MemberList:
+		valid = result.Items != nil
+		for _, item := range result.Items {
+			valid = valid && validMember(item)
+		}
+	case *api.InvitationList:
+		valid = result.Items != nil
+		for _, item := range result.Items {
+			valid = valid && validInvitation(item)
+		}
+	case *api.CreatedInvitation:
+		valid = validInvitation(result.Invitation) && inviteCodePattern.MatchString(result.Code)
 	case *api.HealthResponse:
 		valid = result.Status == "ok"
 	case *api.AgentCredential:
@@ -43,7 +61,7 @@ func validateResponse(output any) error {
 func validSession(session api.Session) bool {
 	return validID(session.User.ID) && validID(session.Tenant.ID) &&
 		session.User.TenantID == session.Tenant.ID &&
-		session.User.Role == "admin" &&
+		validRole(session.User.Role) &&
 		strings.TrimSpace(session.User.Name) != "" &&
 		strings.TrimSpace(session.User.Email) != "" &&
 		strings.TrimSpace(session.Tenant.Name) != "" &&
