@@ -42,9 +42,9 @@ test-ui: ## Run desktop Playwright behavior checks
 test-visual: ## Check visual baselines without approving or updating them
 	$(MAKE) -C apps/desktop test-visual
 
-test-integration: ## Run opted-in PostgreSQL/API acceptance checks
+test-integration: ## Real-PostgreSQL backend tests, then live acceptance (fails if env is missing)
 	$(MAKE) -C services/api test-integration
-	$(MAKE) -C tests/integration test
+	$(MAKE) -C tests/integration acceptance
 
 api-run: ## Run API on the host with explicit database configuration
 	$(MAKE) -C services/api run
