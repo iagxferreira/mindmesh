@@ -4,6 +4,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"strings"
+
+	"mindmesh.local/shared/api"
 )
 
 const tokenBytes = 32
@@ -28,6 +31,31 @@ func (Tokens) Digest(token string) ([]byte, bool) {
 		return nil, false
 	}
 	if _, err := base64.RawURLEncoding.Strict().DecodeString(token); err != nil {
+		return nil, false
+	}
+	sum := sha256.Sum256([]byte(token))
+	return sum[:], true
+}
+
+// AgentTokens creates agent credentials: the scanner-friendly prefix followed by
+// 256 random bits. The digest covers the whole token.
+type AgentTokens struct{}
+
+// NewToken returns the secret token and its digest.
+func (AgentTokens) NewToken() (string, []byte, error) {
+	random, _, err := Tokens{}.NewToken()
+	if err != nil {
+		return "", nil, err
+	}
+	token := api.AgentTokenPrefix + random
+	sum := sha256.Sum256([]byte(token))
+	return token, sum[:], nil
+}
+
+// Digest returns the digest of a well-formed agent token.
+func (AgentTokens) Digest(token string) ([]byte, bool) {
+	random, found := strings.CutPrefix(token, api.AgentTokenPrefix)
+	if _, ok := (Tokens{}).Digest(random); !found || !ok {
 		return nil, false
 	}
 	sum := sha256.Sum256([]byte(token))

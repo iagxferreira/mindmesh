@@ -123,14 +123,21 @@ func serve(ctx context.Context, env func(string) string) error {
 		return fmt.Errorf("prepare login: %w", err)
 	}
 	session := &usecase.GetSession{Sessions: store, Tokens: tokens, Now: time.Now}
+	agentTokens := security.AgentTokens{}
 	handler := httpapi.New(httpapi.Config{
 		Register: &usecase.RegisterTenant{
 			Enabled: c.registration, Tenants: store, Passwords: passwords, Tokens: tokens, Now: time.Now,
 		},
-		Login:         login,
-		Session:       session,
-		Logout:        &usecase.Logout{Sessions: store, Tokens: tokens},
-		Inbox:         &usecase.ListFastTrackRequests{Sessions: session},
+		Login:   login,
+		Session: session,
+		Logout:  &usecase.Logout{Sessions: store, Tokens: tokens},
+		Inbox:   &usecase.ListFastTrackRequests{Sessions: session},
+		Agents: httpapi.Agents{
+			Create: &usecase.CreateAgent{Sessions: session, Agents: store, Tokens: agentTokens, Now: time.Now},
+			List:   &usecase.ListAgents{Sessions: session, Agents: store},
+			Rotate: &usecase.RotateAgentCredential{Sessions: session, Agents: store, Tokens: agentTokens, Now: time.Now},
+			Revoke: &usecase.RevokeAgent{Sessions: session, Agents: store},
+		},
 		Ready:         store.Ready,
 		RegisterLimit: c.registerLimit,
 		LoginLimit:    c.loginLimit,
