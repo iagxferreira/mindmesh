@@ -8,8 +8,11 @@ Contract: `docs/contracts/agents-mcp-v1.md` as frozen on `feat/agent-contract`
 | Backend | `feat/api-agents-mcp` @ `ba414bd` (incl. `2936748`, `0133dfb`, `56b217a`) | migration `0002_agents.sql`, use cases, `/v1/agents`, `/mcp`, logging |
 | CLI and shared code | `feat/cli-agents` @ `0c300d5` | `apps/cli`, `packages/go/credentials`, `packages/go/client/agents.go` |
 
-**Result:** no Critical, High or Medium findings. The Low and Info items are
-listed below. One process issue: the CLI branch changes the frozen contract.
+**Initial result:** no Critical, High or Medium findings. Historical Low/Info
+items are retained below for traceability. **Current coordinator dispositions:**
+PROC-001 is explicitly approved by the contract owner (not a blocker);
+QA-AG-003/004 are accepted; QA-AG-005/006/007 have coordinator fixes rechecked
+below. QA-AG-001/002 were assigned to backend hardening.
 
 ## Evidence
 
@@ -28,8 +31,11 @@ involved, and no shared database was touched.
 - Every token, session token and password the probes created was grepped in
   the API log: **0 occurrences**, and no `mma_` string appears.
 
-The probe programs are QA scratch tools and are not committed. QA can port
-them into `tests/integration` with opt-in gates if requested.
+The original scratch probes have now been ported into maintained, opt-in
+`tests/integration/agents*_test.go` and `cli_test.go`. See
+[agent-acceptance.md](agent-acceptance.md) for gates, environment and coverage.
+The former 69/19 counts describe the original scratch run, not today's number
+of Go test functions/assertions.
 
 ### Verified behaviour (live)
 
@@ -130,7 +136,17 @@ The runtime may insert `token_hash` and gets `23505` if a digest exists. This
 needs a known digest and gives no bulk read. It is acceptable inside the
 stated trust boundary.
 
-### QA-AG-005: Info: credentials directories are not checked for symlinks
+### QA-AG-005: Info, fixed: credentials directory symlinks
+
+Coordinator fix `e62aa72` independently rechecked by source review and running
+the shared-module race tests. Root/workspace symlinks are rejected before chmod
+or write; Unix ownership is checked against the current UID. The negative
+symlink tests and ordinary private-folder lifecycle tests pass. Foreign-UID
+filesystem simulation was not performed (the reviewer has no chown privilege);
+that branch was reviewed read-only. Non-Unix ownership handling is explicitly
+documented by the implementation as relying on permission/symlink checks.
+
+Original finding:
 
 - `packages/go/credentials/credentials.go:93-100`.
 - `Save` follows a symlinked `<root>/<slug>` directory, applies `chmod 0700`
@@ -141,30 +157,89 @@ stated trust boundary.
   usable credentials.
 - Suggestion: `Lstat` the directories and check the owner UID.
 
-### QA-AG-006: Info: server-controlled text is printed to the terminal
+### QA-AG-006: Info, fixed: unsafe server-controlled terminal text
+
+Coordinator fix `40e6ae3` independently rechecked by source review and CLI race
+tests, including `TestServerTextIsSanitized`. Error fields/messages, displayed
+names and scopes now strip control and bidi override/isolate characters.
+
+Original finding:
 
 - `apps/cli/internal/cli/agent.go:100-101` prints `Detail.Message`, and the
   `list` output prints agent names.
 - A malicious server could inject terminal escape sequences. The server we
   ship validates names. Suggestion: strip control characters before printing.
 
-### QA-AG-007: Info: the bridge trusts the server's tool schemas
+### QA-AG-007: Info, fixed: malformed tool schemas
+
+Coordinator fix `05bd53e` independently rechecked by source review and CLI race
+tests, including `TestBridgeSkipsMalformedServerTools`. Invalid schemas are
+rejected, SDK registration panics are contained, and valid tools still register.
+A temporary external hostile-server probe returned `tools:[null]` to the real
+CLI: it exited normally without a panic. Although the warning path reads
+`tool.Name`, the pinned SDK filters nil entries before that loop; the suspected
+nil-dereference regression was **not reproduced** and is not an open finding.
+
+Original finding:
 
 - `apps/cli/internal/cli/bridge.go:79-86` re-registers tools from the
   server's list.
 - The SDK's `AddTool` panics on a non-object input schema, so a hostile server
   can crash the local bridge. Nothing is disclosed.
 
-### PROC-001: the CLI branch changes a frozen contract and a root file
+### PROC-001: approved by coordinator, not a blocker
 
 - `feat/cli-agents` commit `b06abcd` rewrites the frozen "CLI bridge" section.
   It changes from forwarding every JSON-RPC message unchanged to an SDK
   client/server that re-exposes tools only, with the list fixed at startup.
   The same branch adds `./apps/cli` to root `go.work`.
 - The implementation follows the amended text, not the frozen text on
-  `feat/agent-contract`. The coordinator should explicitly approve or reject
-  this amendment before merge, and keep it as a separate focused contract
-  commit or PR.
+  `feat/agent-contract`. The coordinator explicitly approved this amendment as
+  contract owner and confirmed root workspace ownership. SDK session negotiation
+  is required for correct per-request MCP headers; raw forwarding could not
+  provide them.
+
+## Persisted-suite integration verification
+
+Built read-only exported source from `integration/local` snapshot **`b60ac04`**
+(which includes the three CLI fixes and backend hardening) into a private
+`/tmp/opencode/qa-agents-*` directory. This does not alter or poll other agents'
+worktrees. Host Go 1.27.2 and user-space PostgreSQL 18.7; no Docker or native GUI.
+
+Created a fresh isolated cluster bound only to loopback TCP, with independently
+allocated ephemeral database/API ports (not demo ports 55440/8080). Migrated
+with the real API binary; supplied real restricted runtime, fixture-admin and
+CONNECT-only unrelated login URLs. Registration enabled; normal registration
+and login limits set to 1000/minute. No automatic schema/cluster setup was added
+to ordinary test targets.
+
+Actual commands/results:
+
+- QA module `make test`, `make vet`, `make race`: passed. These compile all
+  suites but execute only local diagnostics. Foundation-client diagnostic
+  findings are historical; the separate `b393a46` verification remains valid.
+- Six negative Make preflight cases: missing isolation/API/unrelated-role
+  configuration or missing/relative/non-executable CLI path all failed before
+  tests, without echoing the supplied credential sentinel.
+- `make live-agents`: all seven scenario subtests passed under `-race`.
+- `MINDMESH_CLI_BINARY=<absolute integration-built CLI> make live-cli`:
+  real CLI lifecycle and real stdio bridge passed under `-race`.
+- `make acceptance`: auth HTTP 4/4, auth PostgreSQL 3/3, then the persisted
+  agent suite all passed, with no skips. `make live-cli` passed again separately.
+- Exported integration CLI `go test -race -count=1 ./...` and `go vet ./...`:
+  passed. Shared-module equivalents: passed. After stopping the test API,
+  backend `make test-integration vet fmt-check` passed against this private
+  cluster, including real PostgreSQL and race checks.
+- Captured API log: zero fixture passwords/database fixture secrets or `mma_`
+  strings. This scan does not claim exhaustive session-token log instrumentation.
+
+One initial live-target attempt failed transport because the tool's background
+API lifetime had elapsed. Explicitly relaunched the same test API with an
+adequate lifetime; the subsequent standalone and aggregate runs above passed.
+No application fix or relaxed assertion was needed.
+
+The test API and the private PostgreSQL cluster were stopped afterwards;
+temporary database-password env file removed. No demo services were touched.
 
 ## Not covered
 
@@ -172,6 +247,7 @@ stated trust boundary.
 - Native or desktop-bridge behaviour.
 - Statistical timing analysis.
 - Default-limit `/v1/auth` rate probes.
-- MCP `2025-11-25` compatibility: only `2026-07-28` was exercised through the
-  SDK client.
+- Full `2025-11-25` tool-call compatibility: the persisted raw transport/limiter
+  tests now exercise that version's tools/list; SDK whoami negotiates the current
+  protocol. This is not a full protocol compatibility certification.
 - A full review of SDK internals.
