@@ -97,7 +97,7 @@ func TestRegisterValidatesProtectedEndpointsAndHidesSecret(t *testing.T) {
 }
 
 func TestRegistrationFailsClosed(t *testing.T) {
-	for _, mode := range []string{"duplicate", "validation", "disabled", "expired", "bad-auth", "wrong-tenant", "null-inbox", "nonempty-inbox", "offline-inbox"} {
+	for _, mode := range []string{"duplicate", "validation", "disabled", "expired", "bad-auth", "wrong-tenant", "null-inbox", "invalid-inbox", "offline-inbox"} {
 		t.Run(mode, func(t *testing.T) {
 			safe := fixtureSession()
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -138,7 +138,7 @@ func TestRegistrationFailsClosed(t *testing.T) {
 					switch mode {
 					case "null-inbox":
 						_, _ = w.Write([]byte(`{"items":null}`))
-					case "nonempty-inbox":
+					case "invalid-inbox":
 						_, _ = w.Write([]byte(`{"items":[{}]}`))
 					case "offline-inbox":
 						w.WriteHeader(500)

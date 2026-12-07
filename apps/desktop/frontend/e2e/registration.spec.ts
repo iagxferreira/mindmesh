@@ -30,9 +30,6 @@ test("registration returns verified workspace metadata; password is cleared", as
     page.getByRole("heading", { name: "Fast Track", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText("Session and empty inbox verified"),
-  ).toBeVisible();
-  await expect(
     page.getByRole("heading", { name: "Your inbox is clear" }),
   ).toBeVisible();
   expect(

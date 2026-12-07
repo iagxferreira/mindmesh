@@ -13,11 +13,15 @@ import {
   unavailable,
   type Problem,
   type Session,
+  type FastRequest,
 } from "./bridge";
 import AuthForm, { type AuthInput, type Mode } from "./AuthForm";
 import Brand from "./Brand";
 import ChangePassword from "./ChangePassword";
 import Members from "./Members";
+import Inbox, { needsYou, type Draft, type View } from "./Inbox";
+
+const refreshEvery = 10000;
 
 // These validate the safe IPC shape too: an absent/partial result never opens a route.
 function safeSession(s?: Session): s is Session {
@@ -40,6 +44,15 @@ export default function App() {
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<Problem>();
   const [session, setSession] = useState<Session>();
+  // Inbox data and unsent text live in memory and are dropped with the session.
+  const [requests, setRequests] = useState<FastRequest[]>();
+  const [inboxProblem, setInboxProblem] = useState<Problem>();
+  const [inboxView, setInboxView] = useState<View>({ tab: "needs" });
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [loading, setLoading] = useState(false);
+  const epoch = useRef(0); // changes whenever the signed-in identity does
+  const version = useRef(0); // changes whenever an action updates a request
+  const inFlight = useRef(false);
   const alert = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = () =>
@@ -68,69 +81,126 @@ export default function App() {
     if (problem) alert.current?.focus();
   }, [problem]);
 
-  const refresh = useCallback(async () => {
-    setPending(true);
-    setProblem(undefined);
-    try {
-      const api = bridge();
-      const result = api ? await api.Inbox() : { problem: { ...missing } };
-      if (result.problem?.code === "UNAUTHENTICATED") {
-        setSession(undefined);
-        setMode("login");
-      } else if (!result.problem && safeSession(result.session)) {
-        setSession(result.session);
-      } else if (!result.problem) {
-        setSession(undefined);
-        setMode("login");
-        result.problem = {
-          code: "UNAUTHENTICATED",
-          message: "Your session could not be verified. Sign in again.",
-        };
-      }
-      setProblem(result.problem);
-    } catch {
-      setProblem({ ...unavailable });
-    } finally {
-      setPending(false);
-    }
+  const forget = useCallback(() => {
+    epoch.current++;
+    inFlight.current = false;
+    setRequests(undefined);
+    setInboxProblem(undefined);
+    setInboxView({ tab: "needs" });
+    setDrafts({});
+    setLoading(false);
   }, []);
 
+  const endSession = useCallback(
+    (found: Problem) => {
+      forget();
+      setSession(undefined);
+      setMode("login");
+      setProblem(found);
+    },
+    [forget],
+  );
+
+  // Authenticated screens report session-wide outcomes here.
+  const sessionProblem = useCallback(
+    (found: Problem) => {
+      if (found.code === "UNAUTHENTICATED") endSession(found);
+      else if (found.code === "PASSWORD_CHANGE_REQUIRED")
+        setSession((s) => s && { ...s, mustChangePassword: true });
+    },
+    [endSession],
+  );
+
+  const refresh = useCallback(
+    async (manual = false) => {
+      if (inFlight.current) return;
+      inFlight.current = true;
+      const started = [epoch.current, version.current];
+      if (manual) setLoading(true);
+      const result = await act((api) => api.Inbox());
+      // A reply from before sign-out must never restore anything.
+      if (started[0] !== epoch.current) return;
+      inFlight.current = false;
+      setLoading(false);
+      if (result.problem) {
+        setInboxProblem(result.problem);
+        sessionProblem(result.problem);
+        return;
+      }
+      if (!safeSession(result.session))
+        return endSession({
+          code: "UNAUTHENTICATED",
+          message: "Your session could not be verified. Sign in again.",
+        });
+      const next = result.session;
+      // Keep the same object when nothing changed, so timers are not reset.
+      setSession((s) =>
+        JSON.stringify(s) === JSON.stringify(next) ? s : next,
+      );
+      setInboxProblem(undefined);
+      if (next.mustChangePassword || started[1] !== version.current) return;
+      const items = result.requests ?? [];
+      setRequests(items);
+      setInboxView((view) => ({
+        ...view,
+        selected: view.selected
+          ? (items.find((r) => r.id === view.selected!.id) ?? view.selected)
+          : items.find((r) => needsYou(r, next.user.id)),
+      }));
+    },
+    [endSession, sessionProblem],
+  );
+
+  const updated = useCallback((request: FastRequest) => {
+    version.current++;
+    const replace = (r: FastRequest) => (r.id === request.id ? request : r);
+    setRequests((items) => items?.map(replace));
+    setInboxView((view) => ({
+      ...view,
+      selected: view.selected && replace(view.selected),
+    }));
+  }, []);
+
+  const active = !!session && !session.mustChangePassword;
   useEffect(() => {
-    if (!session) return;
-    // Revalidate on focus and every minute; fixed expiry also clears immediately.
-    const onFocus = () => {
-      if (!pending) void refresh();
+    if (!active) return;
+    const tick = () => {
+      if (document.visibilityState === "visible") void refresh();
     };
-    const expiry = window.setTimeout(
+    tick();
+    const interval = window.setInterval(tick, refreshEvery);
+    window.addEventListener("focus", tick);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", tick);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [active, refresh]);
+
+  const expiresAt = session?.expiresAt;
+  useEffect(() => {
+    if (!expiresAt) return;
+    const timer = window.setTimeout(
       () => {
-        if (new Date(session.expiresAt).getTime() > Date.now()) {
-          void refresh();
-          return;
-        }
-        setSession(undefined);
-        setMode("login");
-        setProblem({
+        if (new Date(expiresAt).getTime() > Date.now()) return;
+        endSession({
           code: "UNAUTHENTICATED",
           message: "Your session has expired. Sign in again.",
         });
         void bridge()?.Session(); // Go also clears its expired in-memory token.
       },
       Math.min(
-        Math.max(0, new Date(session.expiresAt).getTime() - Date.now()),
+        Math.max(0, new Date(expiresAt).getTime() - Date.now()),
         2147483647,
       ),
     );
-    const interval = window.setInterval(onFocus, 60000);
-    window.addEventListener("focus", onFocus);
-    return () => {
-      clearTimeout(expiry);
-      clearInterval(interval);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [session, pending, refresh]);
+    return () => clearTimeout(timer);
+  }, [expiresAt, endSession]);
 
   async function connect(e: FormEvent) {
     e.preventDefault();
+    forget();
     setPending(true);
     setProblem(undefined);
     setSession(undefined);
@@ -149,6 +219,7 @@ export default function App() {
   }
 
   async function authenticate(input: AuthInput) {
+    forget();
     setPending(true);
     setProblem(undefined);
     setSession(undefined);
@@ -174,18 +245,8 @@ export default function App() {
     setPending(false);
   }
 
-  // Authenticated screens report session-wide outcomes here.
-  const sessionProblem = useCallback((found: Problem) => {
-    if (found.code === "UNAUTHENTICATED") {
-      setSession(undefined);
-      setMode("login");
-      setProblem(found);
-    } else if (found.code === "PASSWORD_CHANGE_REQUIRED") {
-      setSession((s) => s && { ...s, mustChangePassword: true });
-    }
-  }, []);
-
   async function changeServer() {
+    forget();
     setSession(undefined);
     setConnected(false);
     setProblem(undefined);
@@ -198,6 +259,7 @@ export default function App() {
     }
   }
   async function logout() {
+    forget();
     setSession(undefined);
     setMode("login");
     setPending(true);
@@ -252,7 +314,11 @@ export default function App() {
               aria-current={view === "inbox" ? "page" : undefined}
               onClick={() => setView("inbox")}
             >
-              Fast Track <span className="count">0</span>
+              Fast Track{" "}
+              <span className="count">
+                {requests?.filter((r) => needsYou(r, session.user.id)).length ??
+                  ""}
+              </span>
             </button>
             {session.user.role === "admin" && (
               <button
@@ -284,54 +350,22 @@ export default function App() {
         {view === "members" && session.user.role === "admin" ? (
           <Members heading={heading} onSessionProblem={sessionProblem} />
         ) : (
-          <main className="inbox-main">
-            <header className="inbox-header">
-              <div>
-                <h1 ref={heading} tabIndex={-1}>
-                  Fast Track
-                </h1>
-                <p>Keep your team moving, at your own pace.</p>
-              </div>
-              <button
-                className="secondary"
-                disabled={pending}
-                onClick={() => void refresh()}
-              >
-                {pending ? "Checking…" : "Refresh inbox"}
-              </button>
-            </header>
-            <div className="inbox-toolbar">
-              <span>
-                Inbox <span className="pill">0</span>
-              </span>
-              <span>All caught up</span>
-            </div>
-            <div className="inbox-body">
-              {error}
-              <section className="empty-inbox" aria-labelledby="empty-title">
-                <div className="empty-icon" aria-hidden="true">
-                  ✓
-                </div>
-                <div className="eyebrow">ROOM TO FOCUS</div>
-                <h2 id="empty-title">Your inbox is clear</h2>
-                <p>No requests in {session.tenant.name}.</p>
-                <p className="empty-note">
-                  This first version connects your workspace and verifies your
-                  session.
-                  <br />
-                  Questions, approvals, and replies are not available yet.
-                </p>
-                <span className="verified">
-                  {problem
-                    ? "Showing your last verified empty inbox"
-                    : "Session and empty inbox verified"}
-                </span>
-              </section>
-            </div>
-            <footer className="inbox-footer">
-              Connected to {server} · Signed in as {session.user.name}
-            </footer>
-          </main>
+          <Inbox
+            requests={requests}
+            me={session.user.id}
+            workspace={session.tenant.name}
+            footer={`Connected to ${server} · Signed in as ${session.user.name}`}
+            heading={heading}
+            loading={loading}
+            problem={inboxProblem}
+            view={inboxView}
+            setView={setInboxView}
+            drafts={drafts}
+            setDrafts={setDrafts}
+            onRefresh={() => void refresh(true)}
+            onUpdated={updated}
+            onSessionProblem={sessionProblem}
+          />
         )}
       </div>
     );

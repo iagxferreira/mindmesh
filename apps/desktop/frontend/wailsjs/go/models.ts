@@ -1,5 +1,54 @@
 export namespace api {
 	
+	export class Person {
+	    id: string;
+	    name: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Person(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	    }
+	}
+	export class Answer {
+	    body: string;
+	    responder: Person;
+	    // Go type: time
+	    createdAt: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Answer(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.body = source["body"];
+	        this.responder = this.convertValues(source["responder"], Person);
+	        this.createdAt = this.convertValues(source["createdAt"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ChangePasswordRequest {
 	    currentPassword: string;
 	    newPassword: string;
@@ -153,6 +202,7 @@ export namespace api {
 		    return a;
 		}
 	}
+	
 	export class RegisterRequest {
 	    tenantName: string;
 	    tenantSlug: string;
@@ -173,6 +223,73 @@ export namespace api {
 	        this.password = source["password"];
 	    }
 	}
+	export class Requester {
+	    agentId: string;
+	    agentName: string;
+	    ownerId: string;
+	    ownerName: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Requester(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.agentId = source["agentId"];
+	        this.agentName = source["agentName"];
+	        this.ownerId = source["ownerId"];
+	        this.ownerName = source["ownerName"];
+	    }
+	}
+	export class Request {
+	    id: string;
+	    status: string;
+	    title: string;
+	    body: string;
+	    requester: Requester;
+	    addressee?: Person;
+	    answer?: Answer;
+	    // Go type: time
+	    deferredUntil?: any;
+	    // Go type: time
+	    createdAt: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Request(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.status = source["status"];
+	        this.title = source["title"];
+	        this.body = source["body"];
+	        this.requester = this.convertValues(source["requester"], Requester);
+	        this.addressee = this.convertValues(source["addressee"], Person);
+	        this.answer = this.convertValues(source["answer"], Answer);
+	        this.deferredUntil = this.convertValues(source["deferredUntil"], null);
+	        this.createdAt = this.convertValues(source["createdAt"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class Tenant {
 	    id: string;
 	    name: string;
@@ -268,6 +385,40 @@ export namespace main {
 	        this.fields = source["fields"];
 	    }
 	}
+	export class InboxResult {
+	    problem?: Problem;
+	    session?: api.Session;
+	    requests: api.Request[];
+	
+	    static createFrom(source: any = {}) {
+	        return new InboxResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.problem = this.convertValues(source["problem"], Problem);
+	        this.session = this.convertValues(source["session"], api.Session);
+	        this.requests = this.convertValues(source["requests"], api.Request);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class InviteResult {
 	    problem?: Problem;
 	    email?: string;
@@ -305,6 +456,38 @@ export namespace main {
 		}
 	}
 	
+	export class RequestResult {
+	    problem?: Problem;
+	    request?: api.Request;
+	
+	    static createFrom(source: any = {}) {
+	        return new RequestResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.problem = this.convertValues(source["problem"], Problem);
+	        this.request = this.convertValues(source["request"], api.Request);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class Result {
 	    problem?: Problem;
 	    session?: api.Session;

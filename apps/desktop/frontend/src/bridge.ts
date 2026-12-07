@@ -8,6 +8,23 @@ export type Session = Pick<
 >;
 export type Member = Pick<api.Member, "id" | "name" | "email" | "role">;
 export type Invitation = { id: string; email: string; expiresAt: string };
+export type FastRequest = {
+  id: string;
+  status: string;
+  title: string;
+  body: string;
+  requester: api.Requester;
+  addressee?: api.Person | null;
+  answer?: {
+    body: string;
+    responder: api.Person;
+    createdAt: string;
+  } | null;
+  deferredUntil?: string | null;
+  createdAt: string;
+};
+export type InboxResult = Result & { requests?: FastRequest[] | null };
+export type RequestResult = { problem?: Problem; request?: FastRequest };
 export type TeamResult = {
   problem?: Problem;
   members?: Member[];
@@ -25,7 +42,10 @@ export type Bridge = {
   Register: (...args: Parameters<typeof Actions.Register>) => Promise<Result>;
   Login: (...args: Parameters<typeof Actions.Login>) => Promise<Result>;
   Session: () => Promise<Result>;
-  Inbox: () => Promise<Result>;
+  Inbox: () => Promise<InboxResult>;
+  Answer: (id: string, body: string) => Promise<RequestResult>;
+  Decline: (id: string, reason: string) => Promise<RequestResult>;
+  Defer: (id: string, until: string) => Promise<RequestResult>;
   Logout: () => Promise<Result>;
   Join: (...args: Parameters<typeof Actions.Join>) => Promise<Result>;
   ChangePassword: (

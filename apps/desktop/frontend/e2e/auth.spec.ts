@@ -148,7 +148,7 @@ test("outage during refresh offers retry and labels last verified inbox", async 
   await page.getByRole("button", { name: "Refresh inbox" }).click();
   await expect(page.getByRole("alert")).toContainText("retry");
   await expect(
-    page.getByText("Showing your last verified empty inbox"),
+    page.getByText("Showing the last loaded requests"),
   ).toBeVisible();
   await page.evaluate(() => {
     window.__fixture = {};

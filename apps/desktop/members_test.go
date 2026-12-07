@@ -37,7 +37,7 @@ func (f *fakeMembers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(v)
 	}
 	if code := f.fail[call]; code != "" {
-		status := map[string]int{api.CodeInvalidCredentials: 401, api.CodeInvalidInvitation: 401, api.CodeUnauthenticated: 401, api.CodeForbidden: 403, api.CodeEmailTaken: 409, api.CodePasswordChange: 403}[code]
+		status := map[string]int{api.CodeInvalidCredentials: 401, api.CodeInvalidInvitation: 401, api.CodeUnauthenticated: 401, api.CodeForbidden: 403, api.CodeEmailTaken: 409, api.CodePasswordChange: 403, api.CodeRequestNotOpen: 409}[code]
 		reply(status, api.ErrorResponse{Error: api.ErrorDetail{Code: code, Message: "server text " + inviteCode}})
 		return
 	}

@@ -88,12 +88,8 @@ func (a *App) establish(auth api.AuthResponse) Result {
 		a.expiresAt = session.ExpiresAt
 		return Result{Session: &session}
 	}
-	inbox, err := a.client.Inbox(a.ctx, auth.Token)
-	if err != nil {
+	if _, err := a.client.Inbox(a.ctx, auth.Token); err != nil {
 		return safeFailure(err)
-	}
-	if inbox.Items == nil || len(inbox.Items) != 0 {
-		return failure("UNEXPECTED_RESPONSE", "This server returned an unsupported inbox response. Check the server version.")
 	}
 	a.token = auth.Token
 	a.expiresAt = session.ExpiresAt
@@ -120,13 +116,7 @@ func (a *App) Session() Result {
 	return a.refresh()
 }
 
-// Inbox returns validated safe metadata, never raw future/unknown item payloads.
-func (a *App) Inbox() Result {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.refresh()
-}
-
+// refresh revalidates the session without loading anything else.
 func (a *App) refresh() Result {
 	if !a.signedIn() {
 		return expired()
@@ -138,17 +128,6 @@ func (a *App) refresh() Result {
 	if !validSession(session) {
 		a.clearSession()
 		return failure(api.CodeUnauthenticated, "Your session could not be verified. Sign in again.")
-	}
-	if session.MustChangePassword {
-		a.expiresAt = session.ExpiresAt
-		return Result{Session: &session}
-	}
-	inbox, err := a.client.Inbox(a.ctx, a.token)
-	if err != nil {
-		return a.protectedFailure(err)
-	}
-	if inbox.Items == nil || len(inbox.Items) != 0 {
-		return failure("UNEXPECTED_RESPONSE", "This server returned an unsupported inbox response. Check the server version.")
 	}
 	a.expiresAt = session.ExpiresAt
 	return Result{Session: &session}
@@ -229,12 +208,13 @@ func safeFailure(err error) Result {
 			api.CodeEmailTaken:           "That email already belongs to a member of this workspace.",
 			api.CodeInvalidInvitation:    "This invite code is not valid for that workspace. It may be used, expired, or revoked. Ask your administrator for a new one.",
 			api.CodePasswordChange:       "Choose a new password to continue.",
+			api.CodeRequestNotOpen:       "Someone already answered or declined this request.",
 		}
 		if message, ok := messages[problem.Detail.Code]; ok {
 			result := failure(problem.Detail.Code, message)
 			if problem.Detail.Code == api.CodeValidationError || problem.Detail.Code == api.CodeTenantSlugTaken {
 				// Fixed field hints avoid reflecting a compromised server's values/secrets.
-				hints := map[string]string{"tenantName": "Use 1–100 characters.", "tenantSlug": "Use 3–63 lowercase letters, digits, or single hyphens.", "name": "Use 1–100 characters.", "email": "Enter a valid email address.", "password": "Use at least 12 characters, and no more than 128.", "temporaryPassword": "Use at least 12 characters, and no more than 128.", "newPassword": "Use a different password of 12 to 128 characters.", "currentPassword": "Enter your current password.", "code": "Paste the whole invite code."}
+				hints := map[string]string{"tenantName": "Use 1–100 characters.", "tenantSlug": "Use 3–63 lowercase letters, digits, or single hyphens.", "name": "Use 1–100 characters.", "email": "Enter a valid email address.", "password": "Use at least 12 characters, and no more than 128.", "temporaryPassword": "Use at least 12 characters, and no more than 128.", "newPassword": "Use a different password of 12 to 128 characters.", "currentPassword": "Enter your current password.", "code": "Paste the whole invite code.", "body": "Use 1 to 8000 characters, without control characters.", "reason": "Use 1 to 8000 characters, without control characters.", "until": "Choose a time within 30 days."}
 				result.Problem.Fields = map[string]string{}
 				for field := range problem.Detail.Fields {
 					if hint, ok := hints[field]; ok {
