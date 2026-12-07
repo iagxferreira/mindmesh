@@ -24,12 +24,17 @@ func (f *fakeCredentials) ReadAgentProfile(_ context.Context, i AgentIdentity) (
 	return AgentProfile{Agent: Agent{ID: i.AgentID}}, f.findErr
 }
 
+type throttle struct{ wait time.Duration }
+
+func (t *throttle) Admit(string) (bool, time.Duration) { return t.wait == 0, t.wait }
+
 func TestAuthenticateAgentAndWhoAmI(t *testing.T) {
 	ctx := context.Background()
 	boom := errors.New("boom")
 	now := fixed
 	store := &fakeCredentials{identity: AgentIdentity{AgentID: "a", ExpiresAt: fixed.Add(time.Second)}}
-	authenticate := &AuthenticateAgent{Agents: store, Tokens: fakeDigester{}, Now: func() time.Time { return now }}
+	limit := &throttle{}
+	authenticate := &AuthenticateAgent{Agents: store, Tokens: fakeDigester{}, Throttle: limit, Now: func() time.Time { return now }}
 
 	identity, err := authenticate.Execute(ctx, "ok")
 	if err != nil || identity.AgentID != "a" {
@@ -49,6 +54,13 @@ func TestAuthenticateAgentAndWhoAmI(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = fixed
+	limit.wait = time.Second
+	var limited *RateLimitedError
+	if got, err := authenticate.Execute(ctx, "ok"); !errors.As(err, &limited) || limited.Wait != time.Second ||
+		got.AgentID != "" || len(store.touches) != 1 {
+		t.Fatal("throttled agent was written or admitted", got, err, store.touches)
+	}
+	limit.wait = 0
 	store.touchErr = boom
 	if got, err := authenticate.Execute(ctx, "ok"); !errors.Is(err, boom) || got.AgentID != "" {
 		t.Fatal(got, err)

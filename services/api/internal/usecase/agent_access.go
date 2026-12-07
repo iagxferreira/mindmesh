@@ -24,14 +24,21 @@ type AgentCredentialStore interface {
 	TouchAgent(ctx context.Context, identity AgentIdentity, now, notAfter time.Time) error
 }
 
-// AuthenticateAgent turns an agent token into an identity, on every request.
-type AuthenticateAgent struct {
-	Agents AgentCredentialStore
-	Tokens TokenDigester
-	Now    func() time.Time
+// AgentThrottle admits an agent's request or says how long it must wait.
+type AgentThrottle interface {
+	Admit(agentID string) (bool, time.Duration)
 }
 
-// Execute resolves the token and records the use.
+// AuthenticateAgent turns an agent token into an identity, on every request.
+type AuthenticateAgent struct {
+	Agents   AgentCredentialStore
+	Tokens   TokenDigester
+	Throttle AgentThrottle
+	Now      func() time.Time
+}
+
+// Execute resolves the token, so revocation is immediate, then applies the
+// agent's limit before writing anything.
 func (u *AuthenticateAgent) Execute(ctx context.Context, token string) (AgentIdentity, error) {
 	digest, ok := u.Tokens.Digest(token)
 	if !ok {
@@ -44,6 +51,9 @@ func (u *AuthenticateAgent) Execute(ctx context.Context, token string) (AgentIde
 	now := u.Now().UTC()
 	if !now.Before(identity.ExpiresAt) {
 		return AgentIdentity{}, ErrUnauthenticated
+	}
+	if ok, wait := u.Throttle.Admit(identity.AgentID); !ok {
+		return AgentIdentity{}, &RateLimitedError{Wait: wait}
 	}
 	if err := u.Agents.TouchAgent(ctx, identity, now, now.Add(-lastUsedResolution)); err != nil {
 		return AgentIdentity{}, fmt.Errorf("record agent use: %w", err)

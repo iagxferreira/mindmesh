@@ -5,30 +5,47 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"mindmesh.local/api/internal/mcpapi"
 	"mindmesh.local/api/internal/usecase"
 	"mindmesh.local/shared/api"
 )
 
-const agentRequestsPerMinute = 120
+const (
+	agentRequestsPerMinute = 120
+	// Failed /mcp authentications allowed per peer address.
+	failedAgentAuthPerMinute = 300
+)
+
+// NewAgentThrottle is the per-agent limit AuthenticateAgent applies.
+func NewAgentThrottle(now func() time.Time) usecase.AgentThrottle {
+	return newLimiter(agentRequestsPerMinute, now)
+}
 
 // mcpEndpoint authenticates and bounds every MCP request before the protocol
 // handler sees it.
 func (s *server) mcpEndpoint() http.Handler {
 	protocol := mcpapi.NewHandler(s.WhoAmI, s.Logger)
-	perAgent := newLimiter(agentRequestsPerMinute, s.Now)
+	failures := newLimiter(failedAgentAuthPerMinute, s.Now)
 	endpoint := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Reserve a failure before any database work and return it once the
+		// token proves valid. Concurrent guesses cannot exceed the budget.
+		peer := clientKey(r.RemoteAddr)
+		if ok, wait := failures.allow(peer); !ok {
+			writeRateLimited(w, wait)
+			return
+		}
 		identity, err := s.AuthenticateAgent.Execute(r.Context(), bearer(r))
+		var limited *usecase.RateLimitedError
+		if err == nil || errors.As(err, &limited) {
+			failures.release(peer)
+		}
 		if errors.Is(err, usecase.ErrUnauthenticated) {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 		}
 		if err != nil {
 			s.fail(w, r, err)
-			return
-		}
-		if ok, wait := perAgent.allow(identity.AgentID); !ok {
-			writeRateLimited(w, wait)
 			return
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mcpapi.MaxBodyBytes))

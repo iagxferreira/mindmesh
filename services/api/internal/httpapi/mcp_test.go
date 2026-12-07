@@ -27,12 +27,15 @@ type credentialStore struct {
 	mu         sync.Mutex
 	live       map[string]usecase.AgentIdentity
 	findErr    error
+	finds      int
+	touches    int
 	profileErr error
 }
 
 func (c *credentialStore) FindAgentCredential(_ context.Context, digest []byte) (usecase.AgentIdentity, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.finds++
 	identity, ok := c.live[string(digest)]
 	if c.findErr != nil {
 		return identity, c.findErr
@@ -43,6 +46,9 @@ func (c *credentialStore) FindAgentCredential(_ context.Context, digest []byte) 
 	return identity, nil
 }
 func (c *credentialStore) TouchAgent(context.Context, usecase.AgentIdentity, time.Time, time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.touches++
 	return nil
 }
 func (c *credentialStore) ReadAgentProfile(_ context.Context, i usecase.AgentIdentity) (usecase.AgentProfile, error) {
@@ -71,7 +77,7 @@ func mcpFixture(t *testing.T) (http.Handler, *credentialStore, *bytes.Buffer, *t
 	config := sessionConfig(t, &sessions{})
 	config.Now = func() time.Time { return now }
 	config.Logger = slog.New(slog.NewTextHandler(logs, nil))
-	config.AuthenticateAgent = &usecase.AuthenticateAgent{Agents: store, Tokens: security.AgentTokens{}, Now: config.Now}
+	config.AuthenticateAgent = &usecase.AuthenticateAgent{Agents: store, Tokens: security.AgentTokens{}, Throttle: NewAgentThrottle(config.Now), Now: config.Now}
 	config.WhoAmI = &usecase.WhoAmI{Profiles: store}
 	return New(config), store, logs, &now
 }
@@ -254,5 +260,68 @@ func TestMCPRoundTripWithSDKClient(t *testing.T) {
 		if strings.Contains(logged, secret) {
 			t.Error("logged", secret)
 		}
+	}
+}
+
+func TestMCPThrottledAgentWritesNothing(t *testing.T) {
+	h, store, _, now := mcpFixture(t)
+	token := store.issue("a", clock().Add(time.Hour))
+	for range agentRequestsPerMinute {
+		post(h, token, legacyCall)
+	}
+	// More throttled requests than the failure budget: they are not failures.
+	for range failedAgentAuthPerMinute + 1 {
+		w := post(h, token, legacyCall)
+		expectError(t, w, 429, api.CodeRateLimited)
+		if w.Header().Get("Retry-After") != "60" {
+			t.Fatal(w.Header())
+		}
+	}
+	if store.touches != agentRequestsPerMinute {
+		t.Fatal("throttled requests wrote last use:", store.touches)
+	}
+	if w := post(h, store.issue("b", clock().Add(time.Hour)), legacyCall); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	// A throttled agent that is revoked is told so immediately.
+	store.mu.Lock()
+	clear(store.live)
+	store.mu.Unlock()
+	expectUnauthenticated(t, post(h, token, legacyCall))
+	*now = now.Add(time.Minute)
+}
+
+func TestMCPFailedAuthenticationIsLimitedPerPeer(t *testing.T) {
+	h, store, _, now := mcpFixture(t)
+	valid := store.issue("a", clock().Add(time.Hour))
+	unknown, _, _ := security.AgentTokens{}.NewToken()
+	for range failedAgentAuthPerMinute {
+		expectUnauthenticated(t, post(h, unknown, legacyCall))
+	}
+	finds := store.finds
+	for _, token := range []string{unknown, valid, ""} {
+		w := post(h, token, legacyCall)
+		expectError(t, w, 429, api.CodeRateLimited)
+		if w.Header().Get("Retry-After") == "" || w.Header().Get("WWW-Authenticate") != "" {
+			t.Fatal(w.Header())
+		}
+	}
+	if store.finds != finds {
+		t.Fatal("limited requests reached storage")
+	}
+	// Another address is unaffected, and the window expires.
+	other := httptest.NewRequest("POST", "/mcp", strings.NewReader(legacyCall))
+	other.RemoteAddr = "198.51.100.7:1"
+	other.Header.Set("Authorization", "Bearer "+valid)
+	other.Header.Set("Content-Type", "application/json")
+	other.Header.Set("Accept", "application/json, text/event-stream")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, other)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	*now = now.Add(time.Minute)
+	if w := post(h, valid, legacyCall); w.Code != 200 {
+		t.Fatal(w.Code)
 	}
 }
