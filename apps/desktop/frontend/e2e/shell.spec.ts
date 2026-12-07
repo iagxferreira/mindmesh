@@ -42,3 +42,16 @@ test("server selection visual", async ({ page }) => {
   await page.evaluate(() => document.fonts.ready);
   await expect(page).toHaveScreenshot("server.png");
 });
+
+test("a repeated failure takes focus again", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__fixture = { missing: true };
+  });
+  await page.goto("/");
+  await page.getByLabel("Server URL").fill("https://mindmesh.example.com");
+  const submit = page.getByRole("button", { name: "Connect to server" });
+  await submit.click();
+  await expect(page.getByRole("alert")).toBeFocused();
+  await submit.click();
+  await expect(page.getByRole("alert")).toBeFocused();
+});

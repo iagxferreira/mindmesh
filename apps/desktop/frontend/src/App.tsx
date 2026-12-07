@@ -43,7 +43,6 @@ export default function App() {
   const [session, setSession] = useState<Session>();
   const alert = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const focusAlert = () => requestAnimationFrame(() => alert.current?.focus());
   const focusHeading = () =>
     requestAnimationFrame(() => heading.current?.focus());
 
@@ -63,12 +62,17 @@ export default function App() {
     heading.current?.focus();
   }, [session?.user.id, connected, register]);
 
+  // Runs after the alert is committed; a frame callback could fire before it.
+  useEffect(() => {
+    if (problem) alert.current?.focus();
+  }, [problem]);
+
   const refresh = useCallback(async () => {
     setPending(true);
     setProblem(undefined);
     try {
       const api = bridge();
-      const result = api ? await api.Inbox() : { problem: missing };
+      const result = api ? await api.Inbox() : { problem: { ...missing } };
       if (result.problem?.code === "UNAUTHENTICATED") {
         setSession(undefined);
         setRegister(false);
@@ -83,10 +87,8 @@ export default function App() {
         };
       }
       setProblem(result.problem);
-      if (result.problem) focusAlert();
     } catch {
-      setProblem(unavailable);
-      focusAlert();
+      setProblem({ ...unavailable });
     } finally {
       setPending(false);
     }
@@ -111,7 +113,6 @@ export default function App() {
           message: "Your session has expired. Sign in again.",
         });
         void bridge()?.Session(); // Go also clears its expired in-memory token.
-        focusAlert();
       },
       Math.min(
         Math.max(0, new Date(session.expiresAt).getTime() - Date.now()),
@@ -134,13 +135,13 @@ export default function App() {
     setSession(undefined);
     try {
       const api = bridge();
-      const result = api ? await api.SetServer(server) : { problem: missing };
+      const result = api
+        ? await api.SetServer(server)
+        : { problem: { ...missing } };
       setProblem(result.problem);
       setConnected(!result.problem);
-      if (result.problem) focusAlert();
     } catch {
-      setProblem(unavailable);
-      focusAlert();
+      setProblem({ ...unavailable });
     } finally {
       setPending(false);
     }
@@ -153,7 +154,7 @@ export default function App() {
     try {
       const api = bridge();
       const result: Result = !api
-        ? { problem: missing }
+        ? { problem: { ...missing } }
         : register
           ? await api.Register(input)
           : await api.Login({
@@ -170,7 +171,6 @@ export default function App() {
             message: "The session could not be verified. Try signing in again.",
           },
         );
-        focusAlert();
       }
     } catch {
       setProblem(
@@ -180,9 +180,8 @@ export default function App() {
               message:
                 "Cannot complete registration. Your workspace may already exist; try signing in before retrying.",
             }
-          : unavailable,
+          : { ...unavailable },
       );
-      focusAlert();
     } finally {
       input.password = "";
       setPending(false);
@@ -209,15 +208,13 @@ export default function App() {
     try {
       const result = await bridge()?.Logout();
       setProblem(result?.problem);
-      if (result?.problem) focusAlert();
-      else focusHeading();
+      if (!result?.problem) focusHeading();
     } catch {
       setProblem({
         code: "REVOCATION_UNCONFIRMED",
         message:
           "You are signed out of this view, but the desktop bridge could not confirm local cleanup or server revocation. Close the app to clear its in-memory session.",
       });
-      focusAlert();
     } finally {
       setPending(false);
     }
