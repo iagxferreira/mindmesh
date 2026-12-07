@@ -26,6 +26,13 @@ func validateResponse(output any) error {
 		valid = result.Items != nil && len(result.Items) == 0
 	case *api.HealthResponse:
 		valid = result.Status == "ok"
+	case *api.AgentCredential:
+		valid = validAgent(result.Agent) && agentTokenPattern.MatchString(result.Token)
+	case *api.AgentList:
+		valid = result.Items != nil
+		for _, agent := range result.Items {
+			valid = valid && validAgent(agent)
+		}
 	}
 	if !valid {
 		return errors.New("server returned incomplete or invalid response metadata")
@@ -43,6 +50,26 @@ func validSession(session api.Session) bool {
 		len(session.Tenant.Slug) >= 3 && len(session.Tenant.Slug) <= 63 &&
 		slugPattern.MatchString(session.Tenant.Slug) &&
 		!session.ExpiresAt.IsZero() && session.ExpiresAt.After(time.Now())
+}
+
+var agentTokenPattern = regexp.MustCompile(`^mma_[A-Za-z0-9_-]{43}$`)
+
+func validAgent(agent api.Agent) bool {
+	if !validID(agent.ID) || !validID(agent.TenantID) || !validID(agent.OwnerID) ||
+		strings.TrimSpace(agent.Name) == "" || agent.CreatedAt.IsZero() ||
+		!agent.ExpiresAt.After(agent.CreatedAt) || len(agent.Scopes) == 0 {
+		return false
+	}
+	known := map[string]bool{}
+	for _, scope := range api.AgentScopes {
+		known[scope] = true
+	}
+	for i, scope := range agent.Scopes {
+		if !known[scope] || (i > 0 && agent.Scopes[i-1] >= scope) {
+			return false // unknown, duplicate, or unsorted
+		}
+	}
+	return true
 }
 
 func validID(id string) bool {
