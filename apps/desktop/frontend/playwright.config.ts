@@ -1,9 +1,13 @@
 import { defineConfig } from "@playwright/test";
+// Override when another process already owns the default test port.
+const port = process.env.PLAYWRIGHT_PORT ?? "4173";
+const url = `http://127.0.0.1:${port}`;
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
   use: {
-    baseURL: "http://127.0.0.1:4173",
+    baseURL: url,
     browserName: "chromium",
     channel: "chromium",
     viewport: { width: 1440, height: 960 },
@@ -15,8 +19,8 @@ export default defineConfig({
   },
   expect: { toHaveScreenshot: { maxDiffPixels: 0, animations: "disabled" } },
   webServer: {
-    command: "npm run test:browser",
-    url: "http://127.0.0.1:4173",
+    command: `npm run test:browser -- --port ${port}`,
+    url,
     reuseExistingServer: false,
   },
 });
