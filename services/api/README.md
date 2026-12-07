@@ -66,6 +66,15 @@ Contract: `docs/contracts/agents-mcp-v1.md`. No new environment variables; run
   a TLS proxy on the same machine must send a loopback `Host` to `/mcp` or reach
   the API over a non-loopback address.
 
+## Members
+
+Contract: `docs/contracts/fast-track-v1.md`; run `migrate` for
+`0003_members.sql`. The registrant is the admin; admins create members with a
+temporary password or issue single-use invite codes (7 days). Invitations work
+even when self-service registration is disabled. Join shares the registration
+rate setting and password changes the login rate setting, each with its own
+per-address window.
+
 ## Tests
 
 Database tests need a real PostgreSQL superuser URL of a **disposable** cluster:

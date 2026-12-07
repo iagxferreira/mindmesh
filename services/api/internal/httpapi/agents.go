@@ -16,11 +16,11 @@ type Agents struct {
 	Revoke *usecase.RevokeAgent
 }
 
-func (s *server) agentRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/agents", s.createAgent)
-	mux.HandleFunc("GET /v1/agents", s.listAgents)
-	mux.HandleFunc("POST /v1/agents/{id}/credential", s.rotateAgent)
-	mux.HandleFunc("DELETE /v1/agents/{id}", s.revokeAgent)
+func (s *server) agentRoutes(private func(string, access, http.HandlerFunc)) {
+	private("POST /v1/agents", forMembers, s.createAgent)
+	private("GET /v1/agents", forMembers, s.listAgents)
+	private("POST /v1/agents/{id}/credential", forMembers, s.rotateAgent)
+	private("DELETE /v1/agents/{id}", forMembers, s.revokeAgent)
 }
 
 func (s *server) createAgent(w http.ResponseWriter, r *http.Request) {
