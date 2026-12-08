@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type Ref, type SetStateAction } from "react";
+import { useEffect, useState, type Dispatch, type Ref, type SetStateAction } from "react";
 import { act, type FastRequest, type Problem } from "./bridge";
 
 export type Tab = "needs" | "waiting" | "all" | "deferred";
@@ -297,6 +297,19 @@ function Detail({
 }) {
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<Problem>();
+  // A refresh can put a different step under the pointer. Hold submit briefly,
+  // from the same render, so a click meant for the old step does nothing.
+  const [shown, setShown] = useState({ status: r.status, settling: false });
+  if (shown.status !== r.status)
+    setShown({ status: r.status, settling: true });
+  useEffect(() => {
+    if (!shown.settling) return;
+    const timer = setTimeout(
+      () => setShown((s) => ({ ...s, settling: false })),
+      1000,
+    );
+    return () => clearTimeout(timer);
+  }, [shown]);
   const open = r.status === "open";
   const mine = waitsOn(r, me);
   const step = mine ? approvalSteps[r.status] : undefined;
@@ -412,6 +425,7 @@ function Detail({
       {step && <p className="step">{step.explain(r)}</p>}
       {mine && (
         <form
+          key={r.status}
           onSubmit={(e) => {
             e.preventDefault();
             void (draft.declining
@@ -461,6 +475,7 @@ function Detail({
             <button
               disabled={
                 pending ||
+                shown.settling ||
                 tooLong ||
                 (!text.trim() && (!step || editing || draft.declining))
               }

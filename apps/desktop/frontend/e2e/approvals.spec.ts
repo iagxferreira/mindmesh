@@ -189,3 +189,27 @@ test("answering drops an earlier reply edit", async ({ page }) => {
   await expect(page.getByText("Answered by Alex Example")).toBeVisible();
   await expect(unsentText(page)).toHaveCount(0);
 });
+
+test("a status change briefly holds the new submit button", async ({
+  page,
+}) => {
+  await open(page);
+  await item(page, "where are the logs").click();
+  await button(page, "Approve for my agent").focus();
+  await page.clock.pauseAt(new Date("2026-12-07T12:01:00Z"));
+  await change(page, "2", {
+    status: "awaiting_reply",
+    answer: {
+      body: "Unread draft.",
+      responder: { id: "x", name: "Alex Example" },
+      createdAt: "2026-12-07T12:00:00Z",
+    },
+  });
+  await page.clock.runFor(10);
+  await expect(button(page, "Approve reply")).toBeDisabled();
+  await expect(button(page, "Approve reply")).not.toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.clock.runFor(1500);
+  await expect(button(page, "Approve reply")).toBeEnabled();
+  expect(await sent(page)).toBeUndefined();
+});
