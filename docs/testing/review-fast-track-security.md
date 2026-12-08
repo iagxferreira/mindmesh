@@ -1,5 +1,8 @@
 # Members and Fast Track v1: security review
 
+**Update 2026-12-08:** both findings below were reproduced and fixed afterwards by
+migrations `0005` and `0006`. The text that follows records the state at review time.
+
 Reviewed 2026-12-08 against `a56171d` (`origin/development`). Contracts:
 `auth-v1.md`, `agents-mcp-v1.md`, `fast-track-v1.md`. No production fixes.
 Passing acceptance does **not** clear the password-rotation finding.
