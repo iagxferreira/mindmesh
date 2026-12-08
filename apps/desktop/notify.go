@@ -109,6 +109,9 @@ func (a *App) sendQueued() {
 // noticeTitle is empty unless the request waits on this person. It names the
 // sender and never includes the request's title, body or reply.
 func noticeTitle(r api.Request, me string) string {
+	if r.DeferredUntil != nil && r.DeferredUntil.After(time.Now()) {
+		return ""
+	}
 	owner := r.Requester.OwnerID == me
 	addressee := r.Addressee != nil && r.Addressee.ID == me
 	switch {
@@ -121,8 +124,7 @@ func noticeTitle(r api.Request, me string) string {
 	case r.Status == api.RequestAwaitingAcceptance && owner && r.Addressee != nil:
 		return "Reply from " + plainName(r.Addressee.Name)
 	case r.Status == api.RequestOpen && r.Kind == api.RequestKindPerson &&
-		(r.Addressee == nil || addressee) &&
-		(r.DeferredUntil == nil || !r.DeferredUntil.After(time.Now())):
+		(r.Addressee == nil || addressee):
 		return "Question from " + plainName(r.Requester.OwnerName)
 	}
 	return ""

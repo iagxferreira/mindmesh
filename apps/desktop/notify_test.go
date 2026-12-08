@@ -256,3 +256,14 @@ func TestSetNotifyAfterSignInStillNotifies(t *testing.T) {
 		t.Fatal("never notified")
 	}
 }
+
+func TestNoNoticeWhileDeferredInAnyState(t *testing.T) {
+	later := time.Now().Add(time.Hour)
+	r := api.Request{Kind: api.RequestKindAgent, Requester: api.Requester{OwnerID: "a"}, Addressee: &api.Person{ID: "b"}, DeferredUntil: &later}
+	for _, status := range []string{api.RequestAwaitingReceipt, api.RequestOpen, api.RequestAwaitingReply} {
+		r.Status = status
+		if got := noticeTitle(r, "b"); got != "" {
+			t.Errorf("%s: %q", status, got)
+		}
+	}
+}

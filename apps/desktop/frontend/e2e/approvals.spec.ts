@@ -219,3 +219,26 @@ test("a missing reply cannot be accepted", async ({ page }) => {
   await item(page, "is the cache safe").click();
   await expect(button(page, "Accept reply")).toBeDisabled();
 });
+
+test("a deferred step leaves Needs you until resumed", async ({ page }) => {
+  await open(page);
+  await item(page, "where are the logs").click();
+  await button(page, "1 day").click();
+  await expect(tab(page, "Needs you")).toHaveText("Needs you 3");
+  await expect(tab(page, "Deferred")).toHaveText("Deferred 1");
+  await button(page, "Resume now").click();
+  await expect(tab(page, "Needs you")).toHaveText("Needs you 4");
+});
+
+test("the addressee can defer while waiting on the other person", async ({
+  page,
+}) => {
+  await open(page);
+  await item(page, "how are retries tuned").click();
+  await button(page, "Approve reply").click();
+  await button(page, "1 day").click();
+  await expect(tab(page, "Deferred")).toHaveText("Deferred 1");
+  await expect(tab(page, "Waiting")).toHaveText("Waiting 2");
+  await button(page, "Resume now").click();
+  await expect(tab(page, "Waiting")).toHaveText("Waiting 3");
+});

@@ -19,12 +19,18 @@ const emptyDraft: Draft = {
 };
 const limit = 8000;
 
-const isDeferred = (r: FastRequest) =>
-  r.status === "open" &&
-  !!r.deferredUntil &&
-  new Date(r.deferredUntil).getTime() > Date.now();
 const isFinal = (r: FastRequest) =>
   r.status === "answered" || r.status === "declined";
+const isDeferred = (r: FastRequest) =>
+  !isFinal(r) &&
+  !!r.deferredUntil &&
+  new Date(r.deferredUntil).getTime() > Date.now();
+// Only the addressee may defer, once they can see it. An open request without
+// an addressee is everyone's.
+const canDefer = (r: FastRequest, me: string) =>
+  !isFinal(r) &&
+  r.status !== "awaiting_send" &&
+  (r.addressee ? r.addressee.id === me : r.status === "open");
 // The member an agent request or open person request is waiting on.
 function waitsOn(r: FastRequest, me: string) {
   switch (r.status) {
@@ -359,6 +365,44 @@ function Detail({
         hours ? new Date(Date.now() + hours * 3600000).toISOString() : "",
       ),
     );
+  const deferRow = canDefer(r, me) && (
+    <div className="button-row defer-row">
+      {isDeferred(r) ? (
+        <>
+          <span>Deferred until {when(r.deferredUntil!)}</span>
+          <button
+            type="button"
+            className="secondary"
+            disabled={pending}
+            onClick={() => void defer(0)}
+          >
+            Resume now
+          </button>
+        </>
+      ) : (
+        <>
+          <span>Defer for</span>
+          {(
+            [
+              [1, "1 hour"],
+              [24, "1 day"],
+              [168, "1 week"],
+            ] as const
+          ).map(([hours, label]) => (
+            <button
+              key={hours}
+              type="button"
+              className="secondary"
+              disabled={pending}
+              onClick={() => void defer(hours)}
+            >
+              {label}
+            </button>
+          ))}
+        </>
+      )}
+    </div>
+  );
 
   return (
     <section className="detail" aria-labelledby="request-title">
@@ -503,46 +547,10 @@ function Detail({
                   : "Back to answer"}
             </button>
           </div>
-          {open && (
-            <div className="button-row defer-row">
-              {isDeferred(r) ? (
-              <>
-                <span>Deferred until {when(r.deferredUntil!)}</span>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={pending}
-                  onClick={() => void defer(0)}
-                >
-                  Resume now
-                </button>
-              </>
-            ) : (
-              <>
-                <span>Defer for</span>
-                {(
-                  [
-                    [1, "1 hour"],
-                    [24, "1 day"],
-                    [168, "1 week"],
-                  ] as const
-                ).map(([hours, label]) => (
-                  <button
-                    key={hours}
-                    type="button"
-                    className="secondary"
-                    disabled={pending}
-                    onClick={() => void defer(hours)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </>
-            )}
-            </div>
-          )}
+          {deferRow}
         </form>
       )}
+      {!mine && deferRow && <form>{deferRow}</form>}
       <small className="detail-note">
         Only this request is waiting. Other sessions stay independent.
       </small>
