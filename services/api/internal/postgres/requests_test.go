@@ -17,6 +17,7 @@ type team struct {
 	account                usecase.Account
 	owner, addressee, peer usecase.Viewer
 	agent                  usecase.AgentIdentity
+	responder              usecase.AgentIdentity // the addressee's agent
 }
 
 // newTeam registers a workspace with an agent owner and two more members.
@@ -42,7 +43,19 @@ func newTeam(t *testing.T, store *postgres.Store, slug string) team {
 		t.Fatal(err)
 	}
 	result.agent = usecase.AgentIdentity{TenantID: account.Tenant.ID, AgentID: agent.ID, OwnerID: account.User.ID}
+	result.responder = addAgent(t, store, account, result.addressee.UserID)
 	return result
+}
+
+func addAgent(t *testing.T, store *postgres.Store, account usecase.Account, ownerID string) usecase.AgentIdentity {
+	t.Helper()
+	in := newAgent(account, "responder", time.Now())
+	in.OwnerID = ownerID
+	agent, err := store.CreateAgent(ctx, in, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return usecase.AgentIdentity{TenantID: account.Tenant.ID, AgentID: agent.ID, OwnerID: ownerID}
 }
 
 func ask(t *testing.T, store *postgres.Store, agent usecase.AgentIdentity, title, to string) usecase.Request {

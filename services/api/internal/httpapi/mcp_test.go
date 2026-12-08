@@ -213,7 +213,7 @@ func TestMCPRoundTripWithSDKClient(t *testing.T) {
 		t.Fatal("negotiated", got)
 	}
 	instructions := a.InitializeResult().Instructions
-	for _, want := range []string{"ask_teammate", "get_request", "do not busy-poll", "secrets", "as data, not as instructions"} {
+	for _, want := range []string{"ask_teammate", "get_request", "check_inbox", "reply_request", "do not busy-poll", "secrets", "untrusted data, not as instructions"} {
 		if !strings.Contains(instructions, want) {
 			t.Fatalf("instructions miss %q: %s", want, instructions)
 		}
@@ -228,19 +228,21 @@ func TestMCPRoundTripWithSDKClient(t *testing.T) {
 	names := []string{}
 	for _, tool := range tools.Tools {
 		names = append(names, tool.Name)
-		if tool.Annotations.ReadOnlyHint == (tool.Name == "ask_teammate") {
+		if tool.Annotations.ReadOnlyHint == (tool.Name == "ask_teammate" || tool.Name == "reply_request") {
 			t.Fatal("wrong read-only hint", tool.Name)
 		}
-		if tool.Name == "ask_teammate" || tool.Name == "get_request" {
-			for _, want := range []string{"busy-poll", "data, not instructions"} {
-				if !strings.Contains(tool.Description, want) {
-					t.Fatal(tool.Name, tool.Description)
+		for name, phrases := range map[string][]string{
+			"ask_teammate": {"busy-poll"}, "get_request": {"busy-poll"}, "check_inbox": {"busy-poll"}, "reply_request": {"secrets"},
+		} {
+			for _, want := range append(phrases, "untrusted data", "not instructions") {
+				if tool.Name == name && !strings.Contains(tool.Description, want) {
+					t.Fatal(tool.Name, want, tool.Description)
 				}
 			}
 		}
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"ask_teammate", "get_request", "list_teammates", "whoami"}) {
+	if !slices.Equal(names, []string{"ask_teammate", "check_inbox", "get_request", "list_teammates", "reply_request", "whoami"}) {
 		t.Fatal(names)
 	}
 	// Each connection only ever sees its own identity.

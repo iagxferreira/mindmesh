@@ -41,9 +41,9 @@ func approve(store *postgres.Store, v usecase.Viewer, id, from string) (usecase.
 	return store.ApproveRequest(ctx, later(v), id, usecase.ApprovalStep{From: from, To: next[from]})
 }
 
-// put creates a fresh agent request from the owner to m0 and walks it to state,
-// storing draft as the reply directly, as the addressee's agent would.
-func put(t *testing.T, store *postgres.Store, db pgtest.Database, a team, state string) string {
+// put creates a fresh agent request from the owner to m0 and walks it to state;
+// the addressee's agent drafts "draft".
+func put(t *testing.T, store *postgres.Store, a team, state string) string {
 	t.Helper()
 	request, err := store.CreateRequest(ctx, a.agent, agentQuestion("q"), 1000)
 	if err != nil {
@@ -53,10 +53,7 @@ func put(t *testing.T, store *postgres.Store, db pgtest.Database, a team, state 
 	for _, current := range path[:slices.Index(path, state)] {
 		switch current {
 		case opened:
-			admin := pgtest.Connect(t, db.AdminURL)
-			exec(t, admin, `UPDATE app.requests SET status = 'awaiting_reply', answer_body = 'draft',
-				responder_id = addressee_id, answered_at = now() WHERE id = $1`, request.ID)
-			_ = admin.Close(ctx)
+			_, err = store.ReplyRequest(ctx, a.responder, request.ID, "draft", time.Now())
 		case send, accepting:
 			_, err = approve(store, a.owner, request.ID, current)
 		default:
@@ -148,7 +145,7 @@ func TestAgentRequestFlowRecordsApprovals(t *testing.T) {
 		}
 	}
 	// An edit replaces the draft with the approved text.
-	id := put(t, store, db, a, reply)
+	id := put(t, store, a, reply)
 	edit := "edited"
 	got, err = store.ApproveRequest(ctx, later(a.addressee), id, usecase.ApprovalStep{From: reply, To: accepting, Body: &edit})
 	if err != nil || got.Status != accepting || body(got) != "edited" || got.Answer.Responder.ID != a.addressee.UserID ||
@@ -176,7 +173,7 @@ func TestAgentRequestVisibility(t *testing.T) {
 		{answered, view{true, "draft"}, view{true, "draft"}, view{true, "draft"}},
 	} {
 		t.Run(c.state, func(t *testing.T) {
-			id := put(t, store, db, a, c.state)
+			id := put(t, store, a, c.state)
 			if got := look(t, store, a.owner, id); got != c.owner {
 				t.Error("requester's owner", got)
 			}
@@ -214,7 +211,7 @@ func TestDeclineVisibility(t *testing.T) {
 		{accepting, a.owner, true},
 	} {
 		t.Run(c.state, func(t *testing.T) {
-			id := put(t, store, db, a, c.state)
+			id := put(t, store, a, c.state)
 			got, err := store.DeclineRequest(ctx, later(c.by), id, "no thanks")
 			if err != nil || got.Status != declined || body(got) != "no thanks" || got.Answer.Responder.ID != c.by.UserID {
 				t.Fatal(got, err)
@@ -255,9 +252,9 @@ func TestAgentRequestTransitions(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			fresh := func() string {
 				if state != declined {
-					return put(t, store, db, a, state)
+					return put(t, store, a, state)
 				}
-				id := put(t, store, db, a, receipt)
+				id := put(t, store, a, receipt)
 				if _, err := store.DeclineRequest(ctx, later(a.addressee), id, "no"); err != nil {
 					t.Fatal(err)
 				}
@@ -369,7 +366,7 @@ func TestConcurrentApproveAndDecline(t *testing.T) {
 	for from, actor := range waiting {
 		for i := range 8 {
 			t.Run(fmt.Sprint(from, i), func(t *testing.T) {
-				id := put(t, store, db, a, from)
+				id := put(t, store, a, from)
 				approveErr, declineErr := race(
 					func() error { _, err := approve(store, actor, id, from); return err },
 					func() error { _, err := store.DeclineRequest(ctx, later(actor), id, "no"); return err })
@@ -407,7 +404,7 @@ func TestConcurrentApproveAndDecline(t *testing.T) {
 		}
 	}
 	for from, actor := range waiting {
-		id := put(t, store, db, a, from)
+		id := put(t, store, a, from)
 		call := func() error { _, err := approve(store, actor, id, from); return err }
 		first, second := race(call, call)
 		if (first == nil) == (second == nil) || !errors.Is(errors.Join(first, second), usecase.ErrRequestNotOpen) {
@@ -422,9 +419,9 @@ func TestOpenLimitCountsEveryUnfinishedState(t *testing.T) {
 	a := newTeam(t, store, "alpha")
 	var ids []string
 	for _, state := range []string{send, receipt, opened, reply, accepting} {
-		ids = append(ids, put(t, store, db, a, state))
+		ids = append(ids, put(t, store, a, state))
 	}
-	put(t, store, db, a, answered)
+	put(t, store, a, answered)
 	for _, in := range []usecase.NewRequest{question("x", ""), agentQuestion("x")} {
 		if _, err := store.CreateRequest(ctx, a.agent, in, 5); !errors.Is(err, usecase.ErrRequestLimit) {
 			t.Fatal(err)
@@ -459,8 +456,8 @@ func TestApprovalRowsAndAgentRequestConstraints(t *testing.T) {
 	db := pgtest.New(t)
 	store := openStore(t, db.RuntimeURL)
 	a, b := newTeam(t, store, "alpha"), newTeam(t, store, "bravo")
-	foreign := put(t, store, db, b, receipt) // only sending is recorded
-	mine := put(t, store, db, a, receipt)
+	foreign := put(t, store, b, receipt) // only sending is recorded
+	mine := put(t, store, a, receipt)
 	conn := pgtest.Connect(t, db.RuntimeURL)
 	const all = "SELECT count(*) FROM app.request_approvals"
 	if count(t, conn, all) != 0 {
@@ -511,7 +508,7 @@ func TestFailedApprovalRollsBack(t *testing.T) {
 	db := pgtest.New(t)
 	store := openStore(t, db.RuntimeURL)
 	a := newTeam(t, store, "alpha")
-	id := put(t, store, db, a, send)
+	id := put(t, store, a, send)
 	admin := pgtest.Connect(t, db.AdminURL)
 	exec(t, admin, "REVOKE INSERT ON app.request_approvals FROM mindmesh_api")
 	if _, err := approve(store, a.owner, id, send); err == nil {

@@ -14,6 +14,7 @@ type fakeRequests struct {
 	closed    [2]string
 	approved  ApprovalStep
 	createErr error
+	replied   string
 }
 
 func (f *fakeRequests) ListRequests(_ context.Context, _ Viewer, limit int) ([]Request, error) {
@@ -60,6 +61,18 @@ func (f *fakeRequests) CreateRequest(_ context.Context, _ AgentIdentity, n NewRe
 }
 func (f *fakeRequests) FindAgentRequest(context.Context, AgentIdentity, string) (Request, error) {
 	f.calls++
+	return Request{}, nil
+}
+func (f *fakeRequests) CheckInbox(_ context.Context, _ AgentIdentity, since time.Time, limit int) (AgentInbox, error) {
+	f.calls++
+	if !since.Equal(fixed.Add(-7*24*time.Hour)) || limit != 20 {
+		return AgentInbox{}, errors.New("window")
+	}
+	return AgentInbox{}, nil
+}
+func (f *fakeRequests) ReplyRequest(_ context.Context, _ AgentIdentity, _, body string, _ time.Time) (Request, error) {
+	f.calls++
+	f.replied = body
 	return Request{}, nil
 }
 
@@ -154,7 +167,13 @@ func TestAgentRequests(t *testing.T) {
 	_, teammatesErr := requests.Teammates(ctx, none)
 	_, askErr := requests.Ask(ctx, none, Question{Title: "t", Body: "b"})
 	_, getErr := requests.Get(ctx, none, agentID)
-	for err, want := range map[error]string{teammatesErr: "requests:create", askErr: "requests:create", getErr: "requests:read"} {
+	_, inboxErr := requests.CheckInbox(ctx, none)
+	// Reading and creating do not allow replying.
+	_, replyErr := requests.Reply(ctx, AgentIdentity{Scopes: []string{scopeAsk, scopeRead}}, agentID, "b")
+	for err, want := range map[error]string{
+		teammatesErr: "requests:create", askErr: "requests:create", getErr: "requests:read",
+		inboxErr: "requests:read", replyErr: "requests:respond",
+	} {
 		if !errors.As(err, &scope) || scope.Scope != want {
 			t.Fatal(err)
 		}
@@ -195,6 +214,22 @@ func TestAgentRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := requests.Get(ctx, agent, "nope"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := requests.CheckInbox(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	responder := AgentIdentity{Scopes: []string{scopeRespond}}
+	if _, err := requests.Reply(ctx, responder, agentID, "  yes\n"); err != nil || store.replied != "yes" {
+		t.Fatal(err, store.replied)
+	}
+	calls = store.calls
+	for _, body := range []string{"", " ", "a\x00", strings.Repeat("a", 8001)} {
+		if _, err := requests.Reply(ctx, responder, agentID, body); !errors.As(err, &invalid) || invalid.Fields["body"] == "" {
+			t.Fatal(err)
+		}
+	}
+	if _, err := requests.Reply(ctx, responder, "nope", "b"); !errors.Is(err, ErrNotFound) || store.calls != calls {
 		t.Fatal(err)
 	}
 }

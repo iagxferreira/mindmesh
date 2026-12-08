@@ -54,6 +54,12 @@ func (r *requestStore) CreateRequest(context.Context, usecase.AgentIdentity, use
 func (r *requestStore) FindAgentRequest(context.Context, usecase.AgentIdentity, string) (usecase.Request, error) {
 	return sampleRequest(), r.err
 }
+func (r *requestStore) CheckInbox(context.Context, usecase.AgentIdentity, time.Time, int) (usecase.AgentInbox, error) {
+	return usecase.AgentInbox{}, r.err
+}
+func (r *requestStore) ReplyRequest(context.Context, usecase.AgentIdentity, string, string, time.Time) (usecase.Request, error) {
+	return sampleRequest(), r.err
+}
 
 func TestRequestEndpoints(t *testing.T) {
 	token, _, _ := security.Tokens{}.NewToken()

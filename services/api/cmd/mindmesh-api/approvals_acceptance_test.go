@@ -141,4 +141,100 @@ func TestAgentRequestApprovals(t *testing.T) {
 	}
 }
 
+// Alice's agent asks Bob's agent; each person approves what crosses their side.
+func TestAgentToAgentLoop(t *testing.T) {
+	db := pgtest.New(t)
+	c, address, stop := startServer(t, map[string]string{"DATABASE_URL": db.RuntimeURL, "MINDMESH_REGISTRATION_ENABLED": "true"})
+	defer stop()
+	ctx := context.Background()
+	alice, err := c.Register(ctx, api.RegisterRequest{TenantName: "Acme", TenantSlug: "acme", Name: "Alice", Email: "alice@example.com", Password: "owner-only-password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invite, err := c.CreateInvitation(ctx, alice.Token, api.CreateInvitationRequest{Email: "bob@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := c.Join(ctx, api.JoinRequest{TenantSlug: "acme", Code: invite.Code, Name: "Bob", Password: "bobs-own-password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	asker := connectAgent(t, c, address, alice.Token, "requests:create", "requests:read")
+	responder := connectAgent(t, c, address, bob.Token, "requests:read", "requests:respond")
+	reader := connectAgent(t, c, address, bob.Token, "requests:read")
+	inbox := func(agent connectedAgent) api.CheckInboxResult {
+		t.Helper()
+		got, problem := tool[api.CheckInboxResult](t, agent.ClientSession, "check_inbox", map[string]any{})
+		if problem != "" || got.Incoming == nil || got.Replies == nil {
+			t.Fatal(got, problem)
+		}
+		return got
+	}
+	approve := func(token, id, status, edit string) api.Request {
+		t.Helper()
+		got, err := c.ApproveRequest(ctx, token, id, api.ApproveRequest{ExpectedStatus: status, Body: edit})
+		if err != nil {
+			t.Fatal(status, err)
+		}
+		return got
+	}
+	answer := func(agent connectedAgent, id string) (api.RequestResult, string) {
+		t.Helper()
+		return tool[api.RequestResult](t, agent.ClientSession, "reply_request", api.ReplyRequestInput{ID: id, Body: "Draft: B."})
+	}
+
+	asked, problem := tool[api.RequestResult](t, asker.ClientSession, "ask_teammate",
+		api.AskTeammateInput{Title: "Which queue?", Body: "A or B?", To: "bob@example.com", Kind: "agent"})
+	id := asked.Request.ID
+	if problem != "" {
+		t.Fatal(problem)
+	}
+	for _, status := range []string{api.RequestAwaitingSend, api.RequestAwaitingReceipt} {
+		if len(inbox(responder).Incoming) != 0 {
+			t.Fatal("agent saw an unapproved request at", status)
+		}
+		if _, problem := answer(responder, id); problem != "request not found" {
+			t.Fatal(status, problem)
+		}
+		token := alice.Token
+		if status == api.RequestAwaitingReceipt {
+			token = bob.Token
+		}
+		approve(token, id, status, "")
+	}
+	if got := inbox(responder).Incoming; len(got) != 1 || got[0].ID != id || got[0].Body != "A or B?" || got[0].Answer != nil || len(got[0].Approvals) != 2 {
+		t.Fatal(got)
+	}
+	if _, problem := answer(reader, id); !strings.Contains(problem, "requests:respond") {
+		t.Fatal(problem)
+	}
+	replied, problem := answer(responder, id)
+	if problem != "" || replied.Request.Status != api.RequestAwaitingReply || replied.Request.Answer.Body != "Draft: B." {
+		t.Fatal(replied, problem)
+	}
+	if _, problem := answer(responder, id); problem != "request is no longer open" {
+		t.Fatal(problem)
+	}
+	if got, err := c.Request(ctx, alice.Token, id); err != nil || got.Answer != nil {
+		t.Fatal("requester saw an unapproved draft", got, err)
+	}
+	// An empty edit is refused rather than approving the draft as it stands.
+	if _, err := c.ApproveRequest(ctx, bob.Token, id, api.ApproveRequest{ExpectedStatus: api.RequestAwaitingReply, Body: "  "}); code(err) != api.CodeValidationError {
+		t.Fatal(err)
+	}
+	approve(bob.Token, id, api.RequestAwaitingReply, "Edited: B.")
+	if got := inbox(asker); len(got.Replies) != 0 {
+		t.Fatal("agent saw an unaccepted reply", got)
+	}
+	approve(alice.Token, id, api.RequestAwaitingAcceptance, "")
+	got := inbox(asker).Replies
+	if len(got) != 1 || got[0].ID != id || got[0].Answer == nil || got[0].Answer.Body != "Edited: B." ||
+		got[0].Answer.Responder.Name != "Bob" || len(got[0].Approvals) != 4 || got[0].DeferredUntil != nil {
+		t.Fatal(got)
+	}
+	if len(inbox(responder).Incoming) != 0 {
+		t.Fatal("finished request still incoming")
+	}
+}
+
 func second[T any](_ T, err error) error { return err }

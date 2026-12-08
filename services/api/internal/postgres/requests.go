@@ -50,6 +50,13 @@ var (
 	// The requesting agent never reads a reply its owner has not accepted.
 	requesterAgentReply = `r.status = 'declined' OR (r.status = 'answered'
 		AND (r.kind = 'person' OR ` + approved(usecase.RequestAwaitingAcceptance) + `))`
+	// The addressee's agents ($4 owner, $5 agent) see an agent request only once
+	// receipt is approved, and of the replies only their own pending draft.
+	incomingVisible = ` AND r.kind = 'agent' AND r.addressee_id = $4 AND ` + approved(usecase.RequestAwaitingReceipt)
+	incomingReply   = `r.status = 'declined' OR (r.status = 'awaiting_reply' AND r.reply_agent_id = $5)`
+	// finishedAt is when the requesting side received the outcome.
+	finishedAt = `COALESCE((SELECT g.created_at FROM app.request_approvals AS g
+		WHERE g.tenant_id = r.tenant_id AND g.request_id = r.id AND g.step = 'awaiting_acceptance'), r.answered_at)`
 )
 
 func scanRequest(row pgx.CollectableRow) (usecase.Request, error) {
@@ -373,6 +380,73 @@ func (s *Store) FindAgentRequest(ctx context.Context, agent usecase.AgentIdentit
 	})
 	if err != nil {
 		return usecase.Request{}, fmt.Errorf("select agent request: %w", err)
+	}
+	return request, nil
+}
+
+// CheckInbox reads both lists of one agent without changing anything.
+func (s *Store) CheckInbox(ctx context.Context, agent usecase.AgentIdentity, repliesSince time.Time, limit int) (usecase.AgentInbox, error) {
+	var inbox usecase.AgentInbox
+	err := s.inTenantTx(ctx, agent.TenantID, func(tx pgx.Tx) error {
+		list := func(query string, args ...any) ([]usecase.Request, error) {
+			rows, err := tx.Query(ctx, query, args...)
+			if err != nil {
+				return nil, err
+			}
+			return pgx.CollectRows(rows, scanRequest)
+		}
+		var err error
+		inbox.Incoming, err = list(selectRequest(incomingReply)+incomingVisible+
+			" AND r.status = 'open' ORDER BY r.created_at DESC, r.id DESC LIMIT $6",
+			agent.TenantID, nil, time.Time{}, agent.OwnerID, agent.AgentID, limit)
+		if err != nil {
+			return err
+		}
+		inbox.Replies, err = list(selectRequest(requesterAgentReply)+`
+			AND r.agent_id = $4 AND r.owner_id = $5 AND r.status IN ('answered', 'declined')
+			AND `+finishedAt+` > $6 ORDER BY `+finishedAt+` DESC, r.id DESC LIMIT $7`,
+			agent.TenantID, nil, time.Time{}, agent.AgentID, agent.OwnerID, repliesSince, limit)
+		return err
+	})
+	if err != nil {
+		return usecase.AgentInbox{}, fmt.Errorf("select agent inbox: %w", err)
+	}
+	return inbox, nil
+}
+
+// ReplyRequest is one conditional update, so of several agents only the first
+// reply wins. A revoked agent cannot write.
+func (s *Store) ReplyRequest(ctx context.Context, agent usecase.AgentIdentity, id, body string, now time.Time) (usecase.Request, error) {
+	var request usecase.Request
+	err := s.inTenantTx(ctx, agent.TenantID, func(tx pgx.Tx) error {
+		const exists = "EXISTS (SELECT 1 FROM app.agents WHERE tenant_id = $1 AND id = $2 AND owner_id = $3)"
+		tag, err := tx.Exec(ctx, `
+			UPDATE app.requests AS r
+			SET status = 'awaiting_reply', answer_body = $5, responder_id = $3, answered_at = $6, reply_agent_id = $2
+			WHERE r.tenant_id = $1 AND r.id = $4 AND r.kind = 'agent' AND r.status = 'open' AND r.addressee_id = $3
+				AND `+approved(usecase.RequestAwaitingReceipt)+" AND "+exists,
+			agent.TenantID, agent.AgentID, agent.OwnerID, id, body, now)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			var live bool
+			if err := tx.QueryRow(ctx, "SELECT "+exists, agent.TenantID, agent.AgentID, agent.OwnerID).Scan(&live); err != nil {
+				return err
+			}
+			if !live {
+				return usecase.ErrUnauthenticated
+			}
+		}
+		request, err = oneRequest(ctx, tx, selectRequest(incomingReply)+incomingVisible+" AND r.id = $6",
+			agent.TenantID, nil, now, agent.OwnerID, agent.AgentID, id)
+		if err == nil && tag.RowsAffected() == 0 {
+			return usecase.ErrRequestNotOpen
+		}
+		return err
+	})
+	if err != nil {
+		return usecase.Request{}, fmt.Errorf("reply to request: %w", err)
 	}
 	return request, nil
 }

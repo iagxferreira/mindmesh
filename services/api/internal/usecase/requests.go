@@ -30,13 +30,18 @@ const (
 	MaxOpenRequests = 20
 	// InboxLimit bounds one listing.
 	InboxLimit = 100
+	// AgentInboxLimit bounds each list an agent receives; ReplyWindow is how long
+	// its finished requests stay in it.
+	AgentInboxLimit = 20
+	ReplyWindow     = 7 * 24 * time.Hour
 
 	maxTitle    = 200
 	maxText     = 8000
 	maxDeferral = 30 * 24 * time.Hour
 
-	scopeAsk  = "requests:create"
-	scopeRead = "requests:read"
+	scopeAsk     = "requests:create"
+	scopeRead    = "requests:read"
+	scopeRespond = "requests:respond"
 )
 
 var (
@@ -255,6 +260,10 @@ type NewRequest struct {
 	CreatedAt                         time.Time
 }
 
+// AgentInbox is what waits for an agent: open agent requests to its owner, and
+// its own recently finished requests, both newest first.
+type AgentInbox struct{ Incoming, Replies []Request }
+
 // AgentRequestStore serves requests on behalf of one agent.
 type AgentRequestStore interface {
 	ListTeammates(ctx context.Context, agent AgentIdentity) ([]Teammate, error)
@@ -264,6 +273,13 @@ type AgentRequestStore interface {
 	CreateRequest(ctx context.Context, agent AgentIdentity, request NewRequest, limit int) (Request, error)
 	// FindAgentRequest returns only requests this agent created.
 	FindAgentRequest(ctx context.Context, agent AgentIdentity, id string) (Request, error)
+	// CheckInbox only reads.
+	CheckInbox(ctx context.Context, agent AgentIdentity, repliesSince time.Time, limit int) (AgentInbox, error)
+	// ReplyRequest drafts a reply to an open agent request addressed to the
+	// agent's owner; the first reply wins. It returns ErrNotFound when the agent
+	// may not see the request, ErrRequestNotOpen otherwise and ErrUnauthenticated
+	// for a revoked agent.
+	ReplyRequest(ctx context.Context, agent AgentIdentity, id, body string, now time.Time) (Request, error)
 }
 
 // AgentRequests are the agent side of Fast Track, gated by scope.
@@ -335,4 +351,28 @@ func (u *AgentRequests) Get(ctx context.Context, agent AgentIdentity, id string)
 		return Request{}, ErrNotFound
 	}
 	return u.Requests.FindAgentRequest(ctx, agent, id)
+}
+
+// CheckInbox lists what waits for the agent.
+func (u *AgentRequests) CheckInbox(ctx context.Context, agent AgentIdentity) (AgentInbox, error) {
+	if err := requireScope(agent, scopeRead); err != nil {
+		return AgentInbox{}, err
+	}
+	return u.Requests.CheckInbox(ctx, agent, u.Now().UTC().Add(-ReplyWindow), AgentInboxLimit)
+}
+
+// Reply drafts a reply, which the agent's owner must approve before it is sent.
+func (u *AgentRequests) Reply(ctx context.Context, agent AgentIdentity, id, body string) (Request, error) {
+	if err := requireScope(agent, scopeRespond); err != nil {
+		return Request{}, err
+	}
+	if !idPattern.MatchString(id) {
+		return Request{}, ErrNotFound
+	}
+	v := validator{}
+	body = v.text("body", body, maxText)
+	if err := v.err(); err != nil {
+		return Request{}, err
+	}
+	return u.Requests.ReplyRequest(ctx, agent, id, body, u.Now().UTC().Truncate(time.Microsecond))
 }
