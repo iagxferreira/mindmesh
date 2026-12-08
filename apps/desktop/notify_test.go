@@ -203,35 +203,42 @@ func TestSetNotifyWaitsForTheBridgeLock(t *testing.T) {
 	}
 }
 
-func TestHungNotificationDoesNotStopPolling(t *testing.T) {
+func TestHungNotificationKeepsOneSenderAndPolling(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
 	calls := make(chan struct{}, 20)
 	a, p := signedInPoller(t, func(string, string, string) error { calls <- struct{}{}; <-release; return nil })
-	a.sendTimeout = 10 * time.Millisecond
 	a.Login(api.LoginRequest{})
-	waitFor(t, func() bool { return p.count() >= 6 })
+	waitFor(t, func() bool { return len(calls) == 1 })
+	for _, id := range []string{"b", "c"} { // more items while the send hangs
+		p.set(func() { p.fake.item.ID = id + requestID[1:] })
+		start := p.count()
+		waitFor(t, func() bool { return p.count() >= start+3 })
+	}
 	if len(calls) != 1 {
-		t.Fatalf("started %d sends for one notification", len(calls))
+		t.Fatalf("%d sends in flight", len(calls))
 	}
 }
 
-func TestSignOutAbandonsAHungNotification(t *testing.T) {
-	release := make(chan struct{})
-	defer close(release)
-	started := make(chan struct{})
-	a, _ := signedInPoller(t, nil)
-	a.sendTimeout = time.Hour
-	a.Login(api.LoginRequest{})
-	lease := a.session.Load()
-	a.setNotify(func(string, string, string) error { close(started); <-release; return nil })
-	done := make(chan struct{})
-	go func() { a.pollOnce(lease); close(done) }()
-	<-started
-	a.Logout()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("poll still waits for the notification")
+func TestQueuedNoticeIsDroppedWhenItsSessionEnds(t *testing.T) {
+	for name, end := range map[string]func(*App){
+		"sign out":      func(a *App) { a.Logout() },
+		"server change": func(a *App) { a.SetServer("not a url") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			release := make(chan struct{})
+			titles := make(chan string, 20)
+			a, p := signedInPoller(t, func(id, _, _ string) error { titles <- id; <-release; return nil })
+			a.Login(api.LoginRequest{})
+			<-titles // the first send hangs
+			p.set(func() { p.fake.item.ID = "b" + requestID[1:] })
+			waitFor(t, func() bool { a.mu.Lock(); defer a.mu.Unlock(); return len(a.queue) == 1 })
+			end(a)
+			close(release)
+			waitFor(t, func() bool { a.mu.Lock(); defer a.mu.Unlock(); return !a.sending })
+			if len(titles) != 0 {
+				t.Fatal("showed a notice after the session ended: ", <-titles)
+			}
+		})
 	}
 }

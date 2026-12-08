@@ -10,13 +10,16 @@ import (
 	"mindmesh.local/shared/client"
 )
 
-const (
-	pollInterval = 10 * time.Second
-	sendTimeout  = 5 * time.Second
-)
+const pollInterval = 10 * time.Second
 
 // notifier shows one OS notification. main.go supplies the Wails runtime.
 type notifier func(id, title, body string) error
+
+// queuedNotice waits for the sender on behalf of one session.
+type queuedNotice struct {
+	lease      *sessionLease
+	key, title string
+}
 
 // setNotify enables polling for sessions started afterwards.
 func (a *App) setNotify(send notifier) {
@@ -40,8 +43,8 @@ func (a *App) poll(lease *sessionLease, every time.Duration) {
 	}
 }
 
-// pollOnce never holds mu while waiting for the server or the notification
-// service, so it cannot stall sign out or any other action.
+// pollOnce never holds mu while waiting for the server and never waits for the
+// notification service, so neither can stall sign out or the next poll.
 func (a *App) pollOnce(lease *sessionLease) {
 	a.mu.Lock()
 	if a.session.Load() != lease || !a.signedIn() || a.notify == nil {
@@ -66,49 +69,41 @@ func (a *App) pollOnce(lease *sessionLease) {
 		a.mu.Unlock()
 		return
 	}
-	due := map[string]string{} // key to title
 	for _, r := range inbox.Items {
 		key := a.userID + "/" + r.ID + "/" + r.Status
 		if title := noticeTitle(r, a.userID); title != "" && !a.notified[key] {
 			a.notified[key] = true
-			due[key] = title
+			a.queue = append(a.queue, queuedNotice{lease, key, title})
 		}
 	}
-	send := a.notify
-	a.mu.Unlock()
-
-	for key, title := range due {
-		a.deliver(lease, send, key, title)
+	if !a.sending && len(a.queue) > 0 {
+		a.sending = true
+		go a.sendQueued()
 	}
+	a.mu.Unlock()
 }
 
-// deliver waits for one notification only as long as the timeout and the lease
-// allow. A send that hangs stays marked, so it is not started again; one that
-// fails, however late, is retried.
-func (a *App) deliver(lease *sessionLease, send notifier, key, title string) {
-	forget := func() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		delete(a.notified, key) // not shown, so try again later
-	}
-	if lease.ctx.Err() != nil {
-		forget()
-		return
-	}
-	timeout := time.NewTimer(a.sendTimeout)
-	defer timeout.Stop()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if send(key, title, "Open Mindmesh to review it.") != nil {
-			forget()
+// sendQueued is the only sender, so a stalled notification service holds one
+// goroutine at most. Notices of an ended session are dropped; those and failed
+// sends are forgotten, so that a later poll queues them again.
+func (a *App) sendQueued() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for len(a.queue) > 0 {
+		next, send := a.queue[0], a.notify
+		a.queue = a.queue[1:]
+		if next.lease.ctx.Err() != nil {
+			delete(a.notified, next.key)
+			continue
 		}
-	}()
-	select {
-	case <-done:
-	case <-timeout.C:
-	case <-lease.ctx.Done():
+		a.mu.Unlock()
+		err := send(next.key, next.title, "Open Mindmesh to review it.")
+		a.mu.Lock()
+		if err != nil {
+			delete(a.notified, next.key)
+		}
 	}
+	a.sending = false
 }
 
 // noticeTitle is empty unless the request waits on this person. It names the

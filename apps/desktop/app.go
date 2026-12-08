@@ -29,11 +29,12 @@ type App struct {
 	expiresAt time.Time
 	session   atomic.Pointer[sessionLease]
 
-	userID      string
-	notify      notifier // nil disables background polling
-	pollEvery   time.Duration
-	sendTimeout time.Duration
-	notified    map[string]bool // user/request/status, kept until the app exits
+	userID    string
+	notify    notifier // nil disables background polling
+	pollEvery time.Duration
+	notified  map[string]bool // user/request/status, kept until the app exits
+	queue     []queuedNotice
+	sending   bool
 }
 
 type Problem struct {
@@ -48,7 +49,7 @@ type Result struct {
 }
 
 func NewApp() *App {
-	return &App{ctx: context.Background(), pollEvery: pollInterval, sendTimeout: sendTimeout, notified: map[string]bool{}}
+	return &App{ctx: context.Background(), pollEvery: pollInterval, notified: map[string]bool{}}
 }
 func (a *App) startup(ctx context.Context) { a.ctx = ctx }
 
