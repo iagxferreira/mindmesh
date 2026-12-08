@@ -11,6 +11,9 @@ Extends `fast-track-v1.md`. Unmentioned rules are unchanged. Plan:
 request requires an addressee who is a different member than the requester's
 owner. Workspace-wide agent requests are not allowed.
 
+Every `Request` response carries `kind` and `approvals` (`[]` when none, oldest
+first), for person requests too. A step is the `awaiting_*` status approved.
+
 ## States (`kind=agent`)
 
 | Status | Waiting on | Next |
@@ -45,7 +48,7 @@ Every transition is atomic and conditional on the current state; a stale one is
 
 | Method | Path | Request | Allowed in |
 | --- | --- | --- | --- |
-| POST | `/v1/fast-track/requests/{id}/approve` | `{expectedStatus, body?}` | the three `awaiting_*` states |
+| POST | `/v1/fast-track/requests/{id}/approve` | `{expectedStatus, body?}` | the four `awaiting_*` states |
 | POST | `…/{id}/decline` | `{reason}` | any state where the caller is being waited on |
 
 - `approve` succeeds only for the person being waited on (`403 FORBIDDEN`
