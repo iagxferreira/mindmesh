@@ -6,6 +6,10 @@ export function Answer(arg1, arg2) {
   return window['go']['main']['App']['Answer'](arg1, arg2);
 }
 
+export function Approve(arg1, arg2, arg3) {
+  return window['go']['main']['App']['Approve'](arg1, arg2, arg3);
+}
+
 export function ChangePassword(arg1) {
   return window['go']['main']['App']['ChangePassword'](arg1);
 }

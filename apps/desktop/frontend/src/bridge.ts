@@ -47,6 +47,11 @@ export type Bridge = {
   Answer: (id: string, body: string) => Promise<RequestResult>;
   Decline: (id: string, reason: string) => Promise<RequestResult>;
   Defer: (id: string, until: string) => Promise<RequestResult>;
+  Approve: (
+    id: string,
+    expectedStatus: string,
+    body: string,
+  ) => Promise<RequestResult>;
   Logout: () => Promise<Result>;
   Join: (...args: Parameters<typeof Actions.Join>) => Promise<Result>;
   ChangePassword: (

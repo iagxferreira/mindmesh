@@ -5,6 +5,8 @@ import {api} from '../models';
 
 export function Answer(arg1:string,arg2:string):Promise<main.RequestResult>;
 
+export function Approve(arg1:string,arg2:string,arg3:string):Promise<main.RequestResult>;
+
 export function ChangePassword(arg1:api.ChangePasswordRequest):Promise<main.Result>;
 
 export function CreateInvitation(arg1:api.CreateInvitationRequest):Promise<main.InviteResult>;

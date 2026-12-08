@@ -17,6 +17,8 @@ declare global {
       requests?: boolean;
       actionError?: string;
       incoming?: boolean;
+      agents?: boolean;
+      approvals?: unknown[];
       inboxCalls?: number;
     };
   }
@@ -87,14 +89,86 @@ const fixtures = () => [
   }),
 ];
 
+// One agent request at each step waiting on the user, and two waiting on others.
+const me = { id: session.user.id, name: session.user.name };
+const agentRequest = (
+  n: number,
+  status: string,
+  incoming: boolean,
+  title: string,
+  reply?: string,
+) =>
+  request(n, {
+    kind: "agent",
+    status,
+    title,
+    body: `${title}\nDetails from the asking agent.`,
+    requester: {
+      agentId: "bbbbbbbb-0000-4000-8000-000000000002",
+      agentName: incoming ? "Sam's agent" : "My agent",
+      ownerId: incoming ? sam.id : me.id,
+      ownerName: incoming ? sam.name : me.name,
+    },
+    addressee: incoming ? me : sam,
+    answer: reply
+      ? {
+          body: reply,
+          responder: incoming ? me : sam,
+          createdAt: "2026-12-07T11:59:00Z",
+        }
+      : null,
+  });
+const agentFixtures = () => [
+  agentRequest(1, "awaiting_send", false, "Send: which queue do you use?"),
+  agentRequest(2, "awaiting_receipt", true, "Receive: where are the logs?"),
+  agentRequest(
+    3,
+    "awaiting_reply",
+    true,
+    "Reply: how are retries tuned?",
+    "Five attempts with backoff.",
+  ),
+  agentRequest(
+    4,
+    "awaiting_acceptance",
+    false,
+    "Accept: is the cache safe?",
+    "Yes, for 60 seconds.",
+  ),
+  agentRequest(6, "awaiting_receipt", false, "Pending: who owns billing?"),
+  agentRequest(7, "open", true, "Open: what is the timeout?"),
+];
+
 if (!window.__fixture?.missing) {
   let items: FastRequest[] | undefined;
-  const store = () => (items ??= window.__fixture?.requests ? fixtures() : []);
+  const store = () => (items ??= window.__fixture?.agents
+      ? agentFixtures()
+      : window.__fixture?.requests
+        ? fixtures()
+        : []);
   const change = async (id: string, update: Partial<FastRequest>) => {
     await wait();
     if (!authenticated) return denied();
     const index = store().findIndex((r) => r.id === id);
     const code = window.__fixture?.actionError;
+    if (code === "STALE") {
+      store()[index] = {
+        ...store()[index],
+        status: "declined",
+        answer: {
+          body: "No longer needed.",
+          responder: sam,
+          createdAt: "2026-12-07T11:59:00Z",
+        },
+      };
+      return {
+        problem: {
+          code: "REQUEST_NOT_OPEN",
+          message: "Someone already answered or declined this request.",
+        },
+        request: store()[index],
+      };
+    }
     if (code === "REQUEST_NOT_OPEN") {
       store()[index] = {
         ...store()[index],
@@ -223,6 +297,21 @@ if (!window.__fixture?.missing) {
     Answer: (id, body) => close(id, "answered", body),
     Decline: (id, reason) => close(id, "declined", reason),
     Defer: (id, until) => change(id, { deferredUntil: until || null }),
+    async Approve(id, expectedStatus, body) {
+      const f = window.__fixture!;
+      (f.approvals ??= []).push([id.slice(-1), expectedStatus, body]);
+      const current = store().find((r) => r.id === id)!;
+      const next: Record<string, string> = {
+        awaiting_send: "awaiting_receipt",
+        awaiting_receipt: "open",
+        awaiting_reply: "awaiting_acceptance",
+        awaiting_acceptance: "answered",
+      };
+      return change(id, {
+        status: next[expectedStatus],
+        answer: body ? { ...current.answer!, body } : current.answer,
+      });
+    },
     async Inbox() {
       await wait();
       const f = window.__fixture;

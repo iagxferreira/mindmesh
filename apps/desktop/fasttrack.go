@@ -57,6 +57,14 @@ func (a *App) Decline(id, reason string) RequestResult {
 	})
 }
 
+// Approve approves the step that was shown. body is the reply text for
+// awaiting_reply and empty otherwise.
+func (a *App) Approve(id, expectedStatus, body string) RequestResult {
+	return a.onRequest(id, func() (api.Request, error) {
+		return a.client.ApproveRequest(a.ctx, a.token, id, api.ApproveRequest{ExpectedStatus: expectedStatus, Body: body})
+	})
+}
+
 // Defer hides the request until an RFC3339 time; an empty string clears it.
 func (a *App) Defer(id, until string) RequestResult {
 	input := api.DeferRequest{}
@@ -88,6 +96,9 @@ func (a *App) onRequest(id string, action func() (api.Request, error)) RequestRe
 		// Show who won; failing to load it does not change the outcome.
 		if latest, err := a.client.Request(a.ctx, a.token, id); err == nil {
 			result.Request = &latest
+			if latest.Status != api.RequestAnswered && latest.Status != api.RequestDeclined {
+				result.Problem.Message = "This request changed since it was shown. Review it before continuing."
+			}
 		}
 	}
 	return result

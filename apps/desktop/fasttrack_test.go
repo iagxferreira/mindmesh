@@ -101,3 +101,27 @@ func TestInboxExpiryClearsSession(t *testing.T) {
 		t.Fatal("expiry retained the session")
 	}
 }
+
+func TestApproveSendsTheShownStatus(t *testing.T) {
+	f := newFakeRequests()
+	a := connected(t, f)
+	if a.Approve(requestID, api.RequestAwaitingSend, "").Problem == nil || len(f.bodies) != 0 {
+		t.Fatal("unauthenticated approval")
+	}
+	a.Login(api.LoginRequest{})
+	if p := a.Approve(requestID, api.RequestAwaitingSend, "").Problem; p != nil {
+		t.Fatal(p)
+	}
+	a.Approve(requestID, api.RequestAwaitingReply, "edited")
+	sent := strings.Join(f.bodies, "\n")
+	for _, want := range []string{`/approve {"expectedStatus":"awaiting_send"}`, `/approve {"expectedStatus":"awaiting_reply","body":"edited"}`} {
+		if !strings.Contains(sent, want) {
+			t.Errorf("missing %s in %s", want, sent)
+		}
+	}
+	f.fail = map[string]string{"POST /v1/fast-track/requests/" + requestID + "/approve": api.CodeRequestNotOpen}
+	got := a.Approve(requestID, api.RequestAwaitingSend, "")
+	if got.Problem == nil || got.Request == nil || !strings.Contains(got.Problem.Message, "changed since") || a.token == "" {
+		t.Fatalf("stale: %+v", got.Problem)
+	}
+}
