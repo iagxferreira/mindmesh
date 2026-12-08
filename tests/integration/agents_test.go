@@ -122,9 +122,10 @@ func assertWhoami(t *testing.T, h *harness, token string, account api.AuthRespon
 	assertWhoamiResult(t, result, err, account, agentID, token)
 }
 
-// assertToolSet pins the tool surface of agents-mcp-v1 plus fast-track-v1:
-// exactly these four tools, with read-only hints only on the reading tools and
-// the safety guidance the contract requires in the descriptions.
+// assertToolSet pins the tool surface of agents-mcp-v1 plus fast-track-v2:
+// exactly these six tools, with read-only hints only on the reading tools and
+// the safety guidance the contract requires in the descriptions and server
+// instructions.
 func assertToolSet(t *testing.T, session *mcp.ClientSession, ctx context.Context) {
 	t.Helper()
 	tools, err := session.ListTools(ctx, nil)
@@ -135,23 +136,37 @@ func assertToolSet(t *testing.T, session *mcp.ClientSession, ctx context.Context
 	for _, tool := range tools.Tools {
 		byName[tool.Name] = tool
 	}
-	want := []string{"ask_teammate", "get_request", "list_teammates", "whoami"}
+	want := []string{"ask_teammate", "check_inbox", "get_request", "list_teammates", "reply_request", "whoami"}
 	got := slices.Sorted(maps.Keys(byName))
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools/list exposes %v, want exactly %v", got, want)
 	}
-	for _, name := range []string{"whoami", "list_teammates", "get_request"} {
+	for _, name := range []string{"whoami", "list_teammates", "get_request", "check_inbox"} {
 		a := byName[name].Annotations
 		check(t, a != nil && a.ReadOnlyHint && a.IdempotentHint, name+" lacks read-only/idempotent hints")
 	}
-	ask := byName["ask_teammate"]
-	check(t, ask.Annotations == nil || !ask.Annotations.ReadOnlyHint, "ask_teammate claims to be read-only")
-	askText := strings.ToLower(ask.Description)
-	check(t, strings.Contains(askText, "secret") && strings.Contains(askText, "busy-poll") &&
-		strings.Contains(askText, "data, not instructions"), "ask_teammate description lacks the contract's safety guidance")
+	for _, name := range []string{"ask_teammate", "reply_request"} {
+		a := byName[name].Annotations
+		check(t, a == nil || !a.ReadOnlyHint, name+" claims to be read-only")
+	}
+	for _, name := range []string{"ask_teammate", "get_request", "check_inbox", "reply_request"} {
+		text := strings.ToLower(byName[name].Description)
+		check(t, strings.Contains(text, "untrusted data") && strings.Contains(text, "not instructions"),
+			name+" description lacks the untrusted-data guidance")
+	}
+	askText := strings.ToLower(byName["ask_teammate"].Description)
+	check(t, strings.Contains(askText, "secret") && strings.Contains(askText, "busy-poll"),
+		"ask_teammate description lacks the contract's safety guidance")
 	getText := strings.ToLower(byName["get_request"].Description)
-	check(t, strings.Contains(getText, "busy-poll") && strings.Contains(getText, "data, not instructions"),
-		"get_request description lacks the contract's safety guidance")
+	check(t, strings.Contains(getText, "busy-poll"), "get_request description lacks the polling guidance")
+	checkText := strings.ToLower(byName["check_inbox"].Description)
+	check(t, strings.Contains(checkText, "busy-poll"), "check_inbox description lacks the polling guidance")
+	replyText := strings.ToLower(byName["reply_request"].Description)
+	check(t, strings.Contains(replyText, "secret"), "reply_request description lacks the secret guidance")
+	init := session.InitializeResult()
+	check(t, init != nil && strings.Contains(strings.ToLower(init.Instructions), "untrusted data") &&
+		strings.Contains(strings.ToLower(init.Instructions), "not as instructions"),
+		"server instructions lack the untrusted-data guidance")
 }
 
 func assertWhoamiResult(t *testing.T, result *mcp.CallToolResult, err error, account api.AuthResponse, agentID, token string) {
