@@ -52,3 +52,25 @@ Opened each regenerated PNG:
 No clipping or layout shift seen. Known capture detail, also present in the
 previous baseline: `registration-linux.png` shows the submit button in its hover
 color because the pointer rests there after the preceding navigation click.
+
+## 2026-12-07: members slice
+
+Opened every new or changed PNG.
+- New `join-linux.png`, `change-password-linux.png`, `members-invite-linux.png`
+  (full page; shows a fake test code): labels, hints and actions visible, no
+  clipping.
+- Login and registration baselines: only the links under the submit button
+  changed ("Join with invite code", "Create a workspace", "Back to sign in").
+- `fast-track-empty-linux.png`: navigation items are now buttons; admins see
+  Members.
+
+## 2026-12-07: Fast Track inbox
+
+Compared with the Pencil `Fast Track — Desktop Inbox` frame (via Pencil MCP).
+Search, evidence, delegate and knowledge publishing are omitted (not in v1).
+- `inbox-linux.png` (1440×960): list, detail, answer, decline, defer; the
+  markup-like agent text appears literally.
+- `inbox-not-open-linux.png` (900×700): the first capture wrapped tab labels and
+  put the "already answered" message below the winning answer; both fixed and
+  re-reviewed. The unsent text continues below the fold and the pane scrolls.
+- `fast-track-empty-linux.png`: three empty tabs and "Your inbox is clear".

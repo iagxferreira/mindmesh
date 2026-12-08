@@ -3,7 +3,21 @@
 import {main} from '../models';
 import {api} from '../models';
 
-export function Inbox():Promise<main.Result>;
+export function Answer(arg1:string,arg2:string):Promise<main.RequestResult>;
+
+export function ChangePassword(arg1:api.ChangePasswordRequest):Promise<main.Result>;
+
+export function CreateInvitation(arg1:api.CreateInvitationRequest):Promise<main.InviteResult>;
+
+export function CreateMember(arg1:api.CreateMemberRequest):Promise<main.Result>;
+
+export function Decline(arg1:string,arg2:string):Promise<main.RequestResult>;
+
+export function Defer(arg1:string,arg2:string):Promise<main.RequestResult>;
+
+export function Inbox():Promise<main.InboxResult>;
+
+export function Join(arg1:api.JoinRequest):Promise<main.Result>;
 
 export function Login(arg1:api.LoginRequest):Promise<main.Result>;
 
@@ -11,6 +25,10 @@ export function Logout():Promise<main.Result>;
 
 export function Register(arg1:api.RegisterRequest):Promise<main.Result>;
 
+export function RevokeInvitation(arg1:string):Promise<main.Result>;
+
 export function Session():Promise<main.Result>;
 
 export function SetServer(arg1:string):Promise<main.Result>;
+
+export function Team():Promise<main.TeamResult>;

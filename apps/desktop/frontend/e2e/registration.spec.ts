@@ -30,9 +30,6 @@ test("registration returns verified workspace metadata; password is cleared", as
     page.getByRole("heading", { name: "Fast Track", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText("Session and empty inbox verified"),
-  ).toBeVisible();
-  await expect(
     page.getByRole("heading", { name: "Your inbox is clear" }),
   ).toBeVisible();
   expect(
@@ -106,7 +103,9 @@ test("password rule is stated on registration but not on login", async ({
   await expect(password).toHaveAccessibleDescription(
     "Use at least 12 characters. Your password is not saved on this device.",
   );
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Back to sign in", exact: true })
+    .click();
   await expect(password).not.toHaveAttribute("minlength");
   await expect(password).toHaveAccessibleDescription(
     "Your password is not saved on this device.",

@@ -88,7 +88,8 @@ func TestLoginRefreshExpiryAndLogout(t *testing.T) {
 			if mode == "local-expiry" {
 				a.expiresAt = time.Now().Add(-time.Second)
 			}
-			result = a.Inbox()
+			inbox := a.Inbox()
+			result = Result{Problem: inbox.Problem, Session: inbox.Session}
 			if mode == "session-expired" || mode == "inbox-expired" || mode == "local-expiry" {
 				if result.Problem == nil || result.Problem.Code != api.CodeUnauthenticated || result.Session != nil || a.token != "" {
 					t.Fatal("expiry retained auth")
@@ -140,7 +141,7 @@ func TestRedirectCannotForwardBridgeCredentials(t *testing.T) {
 
 func TestRestartAndUnconfiguredActionsAreGuarded(t *testing.T) {
 	a := NewApp()
-	for _, result := range []Result{a.Login(api.LoginRequest{}), a.Register(api.RegisterRequest{}), a.Session(), a.Inbox()} {
+	for _, result := range []Result{a.Login(api.LoginRequest{}), a.Register(api.RegisterRequest{}), a.Session(), {Problem: a.Inbox().Problem}} {
 		if result.Problem == nil || result.Session != nil {
 			t.Fatal("unconfigured action granted session")
 		}

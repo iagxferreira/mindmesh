@@ -1,5 +1,5 @@
 // TEST-ONLY: imported exclusively in Vite test mode. Never authenticates production.
-import type { Bridge, Session } from "../src/bridge";
+import type { Bridge, Session, FastRequest } from "../src/bridge";
 declare global {
   interface Window {
     __fixture?: {
@@ -11,6 +11,13 @@ declare global {
       logoutError?: boolean;
       expiresSoon?: boolean;
       invalidSession?: boolean;
+      role?: string;
+      mustChange?: boolean;
+      teamError?: string;
+      requests?: boolean;
+      actionError?: string;
+      incoming?: boolean;
+      inboxCalls?: number;
     };
   }
 }
@@ -28,8 +35,99 @@ export const session: Session = {
     role: "admin",
   },
   expiresAt: "2099-01-01T00:00:00Z",
+  mustChangePassword: false,
 };
+export const inviteCode = "mmi_TEST0nly0invite0code0000000000000000000000";
+const request = (n: number, extra: Partial<FastRequest>): FastRequest => ({
+  id: `aaaaaaaa-0000-4000-8000-00000000000${n}`,
+  status: "open",
+  title: "",
+  body: "",
+  requester: {
+    agentId: "bbbbbbbb-0000-4000-8000-000000000001",
+    agentName: "Coding agent",
+    ownerId: "cccccccc-0000-4000-8000-000000000001",
+    ownerName: "Maya Chen",
+  },
+  addressee: null,
+  answer: null,
+  deferredUntil: null,
+  createdAt: "2026-12-07T11:58:00Z",
+  ...extra,
+});
+const sam = { id: "cccccccc-0000-4000-8000-000000000002", name: "Sam Lee" };
+const fixtures = () => [
+  request(1, {
+    title: "Can we reuse the existing retry policy?",
+    body: "I’m adding retries to webhook delivery.\nCan I apply the payments policy?\n<img src=x onerror=alert(1)> **not markup**",
+    addressee: { id: session.user.id, name: session.user.name },
+  }),
+  request(2, {
+    title: "Who owns the signing key rotation?",
+    body: "I need an owner before changing it.",
+    createdAt: "2026-12-07T11:52:00Z",
+  }),
+  request(3, {
+    title: "Is the events endpoint safe to cache?",
+    body: "Asked of Sam.",
+    addressee: sam,
+    createdAt: "2026-12-07T11:30:00Z",
+  }),
+  request(4, {
+    status: "answered",
+    title: "Which Node version do we use?",
+    body: "For the new package.",
+    answer: {
+      body: "Node 26.",
+      responder: sam,
+      createdAt: "2026-12-07T10:00:00Z",
+    },
+    createdAt: "2026-12-07T09:00:00Z",
+  }),
+];
+
 if (!window.__fixture?.missing) {
+  let items: FastRequest[] | undefined;
+  const store = () => (items ??= window.__fixture?.requests ? fixtures() : []);
+  const change = async (id: string, update: Partial<FastRequest>) => {
+    await wait();
+    if (!authenticated) return denied();
+    const index = store().findIndex((r) => r.id === id);
+    const code = window.__fixture?.actionError;
+    if (code === "REQUEST_NOT_OPEN") {
+      store()[index] = {
+        ...store()[index],
+        status: "answered",
+        answer: {
+          body: "Sam got there first.",
+          responder: sam,
+          createdAt: "2026-12-07T11:59:00Z",
+        },
+      };
+      return {
+        problem: {
+          code,
+          message: "Someone already answered or declined this request.",
+        },
+        request: store()[index],
+      };
+    }
+    if (code)
+      return {
+        problem: { code, message: "Cannot reach the server. Try again." },
+      };
+    store()[index] = { ...store()[index], ...update };
+    return { request: store()[index] };
+  };
+  const close = (id: string, status: string, body: string) =>
+    change(id, {
+      status,
+      answer: {
+        body,
+        responder: { id: session.user.id, name: session.user.name },
+        createdAt: "2026-12-07T12:00:00Z",
+      },
+    });
   let authenticated = false;
   const wait = () =>
     new Promise((resolve) => setTimeout(resolve, window.__fixture?.delay || 0));
@@ -39,6 +137,31 @@ if (!window.__fixture?.missing) {
       message: "Your session has expired or is no longer valid. Sign in again.",
     },
   });
+  let mustChange = false;
+  let expiresAt = session.expiresAt;
+  const current = () => ({
+    ...session,
+    user: { ...session.user, role: window.__fixture?.role || "admin" },
+    mustChangePassword: mustChange,
+    expiresAt,
+  });
+  const members = [{ ...session.user }];
+  let invitations = [
+    {
+      id: "1c7a4c1e-7a51-4b35-9d33-5f3f43a9a0a1",
+      email: "sam@example.com",
+      expiresAt: "2026-12-14T12:00:00Z",
+    },
+  ];
+  const teamProblem = () => {
+    const code = window.__fixture?.teamError;
+    if (!authenticated || code === "UNAUTHENTICATED") return denied().problem;
+    if (code)
+      return {
+        code,
+        message: "That email already belongs to a member of this workspace.",
+      };
+  };
   const authenticate = async () => {
     await wait();
     const code = window.__fixture?.authError;
@@ -55,6 +178,8 @@ if (!window.__fixture?.missing) {
         UNAVAILABLE:
           "Cannot complete the request. Check your connection and server, then retry.",
         RATE_LIMITED: "Too many attempts. Wait a little before trying again.",
+        INVALID_INVITATION:
+          "This invite code is not valid for that workspace. It may be used, expired, or revoked. Ask your administrator for a new one.",
       };
       return {
         problem: {
@@ -69,14 +194,11 @@ if (!window.__fixture?.missing) {
     }
     if (window.__fixture?.invalidSession) return { session: undefined };
     authenticated = true;
-    return {
-      session: {
-        ...session,
-        expiresAt: window.__fixture?.expiresSoon
-          ? new Date(Date.now() + 1500).toISOString()
-          : session.expiresAt,
-      },
-    };
+    mustChange = !!window.__fixture?.mustChange;
+    expiresAt = window.__fixture?.expiresSoon
+      ? new Date(Date.now() + 1500).toISOString()
+      : session.expiresAt;
+    return { session: current() };
   };
   const adapter: Bridge = {
     async SetServer() {
@@ -95,10 +217,15 @@ if (!window.__fixture?.missing) {
     Register: authenticate,
     Login: authenticate,
     async Session() {
-      return authenticated ? { session } : denied();
+      return authenticated ? { session: current() } : denied();
     },
+    Answer: (id, body) => close(id, "answered", body),
+    Decline: (id, reason) => close(id, "declined", reason),
+    Defer: (id, until) => change(id, { deferredUntil: until || null }),
     async Inbox() {
       await wait();
+      const f = window.__fixture;
+      if (f) f.inboxCalls = (f.inboxCalls ?? 0) + 1;
       if (
         !authenticated ||
         window.__fixture?.inboxError === "UNAUTHENTICATED"
@@ -114,7 +241,63 @@ if (!window.__fixture?.missing) {
               "Cannot refresh your inbox. Check the connection and retry.",
           },
         };
-      return { session };
+      if (window.__fixture?.incoming && store().length === 4)
+        store().unshift(
+          request(5, {
+            title: "A newer question",
+            body: "Just arrived.",
+            createdAt: "2026-12-07T12:00:00Z",
+          }),
+        );
+      return { session: current(), requests: [...store()] };
+    },
+    Join: authenticate,
+    async ChangePassword(input) {
+      await wait();
+      if (!authenticated) return denied();
+      if (input.currentPassword !== "temporary-password")
+        return {
+          problem: {
+            code: "INVALID_CREDENTIALS",
+            message: "Workspace, email, or password is incorrect.",
+          },
+        };
+      mustChange = false;
+      return { session: current() };
+    },
+    async Team() {
+      await wait();
+      if (!authenticated) return denied();
+      return { members: [...members], invitations: [...invitations] };
+    },
+    async CreateMember(input) {
+      await wait();
+      const problem = teamProblem();
+      if (problem) return { problem };
+      members.push({
+        ...session.user,
+        id: `member-${members.length}`,
+        name: input.name,
+        email: input.email,
+        role: "member",
+      });
+      return {};
+    },
+    async CreateInvitation(input) {
+      await wait();
+      const problem = teamProblem();
+      if (problem) return { problem };
+      const id = "2c7a4c1e-7a51-4b35-9d33-5f3f43a9a0a2";
+      invitations = [
+        ...invitations.filter((i) => i.email !== input.email),
+        { id, email: input.email, expiresAt: "2026-12-14T12:00:00Z" },
+      ];
+      return { id, email: input.email, code: inviteCode };
+    },
+    async RevokeInvitation(id) {
+      await wait();
+      invitations = invitations.filter((i) => i.id !== id);
+      return {};
     },
     async Logout() {
       authenticated = false;
