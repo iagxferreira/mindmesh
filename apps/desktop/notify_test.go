@@ -185,3 +185,20 @@ func TestRevokedSessionEndsPolling(t *testing.T) {
 		t.Fatal("kept a revoked token")
 	}
 }
+
+func TestSetNotifyWaitsForTheBridgeLock(t *testing.T) {
+	a := NewApp()
+	a.mu.Lock()
+	done := make(chan struct{})
+	go func() { a.setNotify(func(string, string, string) error { return nil }); close(done) }()
+	select {
+	case <-done:
+		t.Fatal("set notify without the lock")
+	case <-time.After(50 * time.Millisecond):
+	}
+	a.mu.Unlock()
+	<-done
+	if a.notify == nil {
+		t.Fatal("not set")
+	}
+}

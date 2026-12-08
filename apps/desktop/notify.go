@@ -15,6 +15,13 @@ const pollInterval = 10 * time.Second
 // notifier shows one OS notification. main.go supplies the Wails runtime.
 type notifier func(id, title, body string) error
 
+// setNotify enables polling for sessions started afterwards.
+func (a *App) setNotify(send notifier) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.notify = send
+}
+
 // poll lists requests for one session, independently of the webview, so that a
 // minimized window still notifies. It ends when the session's lease does.
 func (a *App) poll(lease *sessionLease, every time.Duration) {

@@ -30,9 +30,9 @@ func main() {
 			if err := runtime.InitializeNotifications(ctx); err != nil {
 				println("Mindmesh notifications are unavailable.")
 			}
-			app.notify = func(id, title, body string) error {
+			app.setNotify(func(id, title, body string) error {
 				return runtime.SendNotification(ctx, runtime.NotificationOptions{ID: id, Title: title, Body: body})
-			}
+			})
 		},
 		OnShutdown: runtime.CleanupNotifications,
 		Bind:       []interface{}{app},
