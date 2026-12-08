@@ -59,7 +59,7 @@ func setup(args []string, env Env) error {
 	if !*remove {
 		fmt.Fprintln(env.Stdout, "Configure your existing MCP connection as 'mindmesh' using the command printed by `mindmesh agent connect`.")
 		fmt.Fprintln(env.Stdout, "Load the mindmesh skill or ask mindmesh-connector to verify the agent, owner, workspace and scopes.")
-		fmt.Fprintln(env.Stdout, "Only whoami is available in this release; question and knowledge workflows are not implemented yet.")
+		fmt.Fprintln(env.Stdout, "The skill covers asking teammates; knowledge tools are not available yet.")
 		if client == "opencode" {
 			fmt.Fprintln(env.Stdout, "OpenCode: connect with `opencode mcp add mindmesh -- mindmesh mcp --agent <id>` (add --global for user-wide availability).")
 		}
