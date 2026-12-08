@@ -28,6 +28,11 @@ type App struct {
 	token     string
 	expiresAt time.Time
 	session   atomic.Pointer[sessionLease]
+
+	userID    string
+	notify    notifier // nil disables background polling
+	pollEvery time.Duration
+	notified  map[string]bool // user/request/status, kept until the app exits
 }
 
 type Problem struct {
@@ -41,7 +46,9 @@ type Result struct {
 	Session *api.Session `json:"session,omitempty"`
 }
 
-func NewApp() *App                         { return &App{ctx: context.Background()} }
+func NewApp() *App {
+	return &App{ctx: context.Background(), pollEvery: pollInterval, notified: map[string]bool{}}
+}
 func (a *App) startup(ctx context.Context) { a.ctx = ctx }
 
 func (a *App) SetServer(serverURL string) Result {
@@ -92,7 +99,7 @@ func (a *App) establish(auth api.AuthResponse) Result {
 	}
 	if session.MustChangePassword {
 		// The server blocks every other endpoint until the password changes.
-		a.startSession()
+		a.startSession(session.User.ID)
 		a.token = auth.Token
 		a.expiresAt = session.ExpiresAt
 		return Result{Session: &session}
@@ -100,7 +107,7 @@ func (a *App) establish(auth api.AuthResponse) Result {
 	if _, err := a.client.Inbox(a.ctx, auth.Token); err != nil {
 		return safeFailure(err)
 	}
-	a.startSession()
+	a.startSession(session.User.ID)
 	a.token = auth.Token
 	a.expiresAt = session.ExpiresAt
 	return Result{Session: &session}
@@ -155,11 +162,17 @@ func (a *App) refresh() Result {
 	return Result{Session: &session}
 }
 
-// startSession records the cancellable context used by automatic refreshes.
-func (a *App) startSession() {
+// startSession records the cancellable context used by automatic refreshes and
+// starts background polling. The caller sets the token while still holding mu.
+func (a *App) startSession(userID string) {
 	a.cancelRefresh()
 	ctx, cancel := context.WithCancel(a.ctx)
-	a.session.Store(&sessionLease{ctx: ctx, cancel: cancel})
+	lease := &sessionLease{ctx: ctx, cancel: cancel}
+	a.userID = userID
+	a.session.Store(lease)
+	if a.notify != nil {
+		go a.poll(lease, a.pollEvery)
+	}
 }
 
 // cancelRefresh stops an in-flight refresh without waiting for the bridge lock

@@ -59,6 +59,20 @@ Optional test variables: `MINDMESH_DESKTOP_TEST_URL` (above) and
 building frontend assets. Whole-module `go test -tags webkit2_41 ./...` additionally requires
 `make frontend-build`, because `main.go` embeds the production frontend.
 
+## Approvals and notifications
+
+While signed in, the Go bridge lists requests every 10 seconds, even when the
+window is minimized, and sends one OS notification per request and state that
+waits on you. Notifications name the sender, never message content. "Once" is
+remembered until the app exits, so a restart notifies again for pending items.
+Nothing is checked after sign out or exit.
+
+Linux uses the freedesktop D-Bus notification service through Wails. Without
+that service the app works but shows no notifications; Wails always reports
+them as "available" on Linux. On 2026-12-08, on GNOME Shell 46 / X11, a hidden
+Wails 2.17.1 test program sent one and D-Bus showed the call reaching the
+service. Nobody visually confirmed the banner, and the full app was not run.
+
 ## Native smoke checklist (not yet recorded)
 
 On a supported host: run `make dev`, select a real running API, register, verify
@@ -66,7 +80,8 @@ returned workspace/user and empty inbox, logout, log back in, refresh, disconnec
 the server, inspect actionable errors, restore the server, logout, and restart.
 Verify login is required after restart and no credentials appear in storage or
 logs. Test Tab/Shift-Tab/Enter, pending controls, expired sessions, duplicate slug,
-changing server, and failed revocation. Record the platform/WebKit/Wails versions.
+changing server, and failed revocation. With a v2 API and two accounts, walk the
+four approval steps and confirm a notification appears while minimized. Record the platform/WebKit/Wails versions.
 Browser results cannot mark this checklist complete.
 
 ## Add Mindmesh to the Linux app launcher
