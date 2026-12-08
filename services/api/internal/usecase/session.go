@@ -45,6 +45,15 @@ func (u *GetSession) Execute(ctx context.Context, token string) (Session, error)
 	return session, nil
 }
 
+// Active is Execute for everything a pending password change must block.
+func (u *GetSession) Active(ctx context.Context, token string) (Session, error) {
+	session, err := u.Execute(ctx, token)
+	if err == nil && session.MustChangePassword {
+		return Session{}, ErrPasswordChangeRequired
+	}
+	return session, err
+}
+
 // Logout revokes only the presented session.
 type Logout struct {
 	Sessions SessionRevoker
@@ -77,7 +86,7 @@ type ListFastTrackRequests struct {
 
 // Execute authenticates before returning the empty inbox.
 func (u *ListFastTrackRequests) Execute(ctx context.Context, token string) ([]FastTrackRequest, error) {
-	if _, err := u.Sessions.Execute(ctx, token); err != nil {
+	if _, err := u.Sessions.Active(ctx, token); err != nil {
 		return nil, err
 	}
 	return []FastTrackRequest{}, nil

@@ -70,12 +70,16 @@ func TestProtectedRoutes(t *testing.T) {
 		} {
 			expectError(t, call(h, route[0], route[1], "", headers...), 401, api.CodeUnauthenticated)
 		}
+	}
+	if store.lookups != 0 {
+		t.Fatal("unauthenticated requests reached storage")
+	}
+	// Authenticated callers get validation errors; gated routes look up the
+	// session first.
+	for _, route := range protectedRoutes {
 		bearer := []string{"Authorization", "Bearer " + token}
 		expectError(t, call(h, route[0], route[1]+"?tenantId=x", "", bearer...), 400, api.CodeValidationError)
 		expectError(t, call(h, route[0], route[1], `{"tenantId":"x"}`, bearer...), 400, api.CodeValidationError)
-	}
-	if store.lookups != 0 {
-		t.Fatal("rejected requests reached storage")
 	}
 	bearer := []string{"Authorization", "Bearer " + token}
 	if w := call(h, "GET", "/v1/fast-track/requests", "", bearer...); w.Code != 200 ||

@@ -43,11 +43,11 @@ func readAccount(ctx context.Context, tx pgx.Tx, tenantID, userID string) (useca
 		return a, err
 	}
 	err := tx.QueryRow(ctx, `
-		SELECT t.id, t.name, t.slug, u.id, u.tenant_id, u.name, u.email, u.role
+		SELECT t.id, t.name, t.slug, u.id, u.tenant_id, u.name, u.email, u.role, u.must_change_password
 		FROM app.users AS u
 		JOIN app.tenants AS t ON t.id = u.tenant_id
 		WHERE u.tenant_id = $1 AND u.id = $2`, tenantID, userID,
 	).Scan(&a.Tenant.ID, &a.Tenant.Name, &a.Tenant.Slug,
-		&a.User.ID, &a.User.TenantID, &a.User.Name, &a.User.Email, &a.User.Role)
+		&a.User.ID, &a.User.TenantID, &a.User.Name, &a.User.Email, &a.User.Role, &a.MustChangePassword)
 	return a, err
 }

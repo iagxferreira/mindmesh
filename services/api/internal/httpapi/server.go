@@ -24,6 +24,9 @@ type Config struct {
 	Logout   *usecase.Logout
 	Inbox    *usecase.ListFastTrackRequests
 	Agents   Agents
+	Members  *usecase.Members
+	Join     *usecase.Join
+	Password *usecase.ChangePassword
 	// AuthenticateAgent and WhoAmI serve /mcp.
 	AuthenticateAgent *usecase.AuthenticateAgent
 	WhoAmI            *usecase.WhoAmI
@@ -37,6 +40,14 @@ type Config struct {
 
 type server struct{ Config }
 
+// access is what a session route requires beyond authentication.
+type access bool
+
+const (
+	forMembers access = false
+	forAdmins  access = true
+)
+
 // New returns the API handler.
 func New(config Config) http.Handler {
 	s := &server{config}
@@ -45,10 +56,25 @@ func New(config Config) http.Handler {
 	mux.HandleFunc("GET /readyz", s.ready)
 	mux.Handle("POST /v1/auth/register", s.limit(newLimiter(config.RegisterLimit, config.Now), s.register))
 	mux.Handle("POST /v1/auth/login", s.limit(newLimiter(config.LoginLimit, config.Now), s.login))
+	// Joining is limited like registration, password changes like login.
+	mux.Handle("POST /v1/auth/join", s.limit(newLimiter(config.RegisterLimit, config.Now), s.join))
+	mux.Handle("POST /v1/auth/password", s.limit(newLimiter(config.LoginLimit, config.Now), s.changePassword))
+	// These two stay available while a password change is required.
 	mux.HandleFunc("GET /v1/auth/session", s.session)
 	mux.HandleFunc("POST /v1/auth/logout", s.logout)
-	mux.HandleFunc("GET /v1/fast-track/requests", s.inbox)
-	s.agentRoutes(mux)
+
+	gated := map[string]access{}
+	private := func(pattern string, required access, handler http.HandlerFunc) {
+		gated[pattern] = required
+		mux.HandleFunc(pattern, handler)
+	}
+	private("GET /v1/fast-track/requests", forMembers, s.inbox)
+	private("GET /v1/members", forMembers, s.listMembers)
+	private("POST /v1/members", forAdmins, s.createMember)
+	private("GET /v1/invitations", forAdmins, s.listInvitations)
+	private("POST /v1/invitations", forAdmins, s.createInvitation)
+	private("DELETE /v1/invitations/{id}", forAdmins, s.revokeInvitation)
+	s.agentRoutes(private)
 	mux.Handle("POST /mcp", s.mcpEndpoint())
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -60,11 +86,15 @@ func New(config Config) http.Handler {
 		if unrouted(w, r, mux) {
 			return
 		}
-		// Agent management authenticates before inspecting queries, bodies, or
-		// IDs. Use cases still validate the session independently, so callers
-		// outside HTTP cannot bypass authentication.
-		if _, pattern := mux.Handler(r); strings.Contains(pattern, " /v1/agents") {
-			if _, err := s.Session.Execute(r.Context(), bearer(r)); err != nil {
+		// Authenticate and authorize before inspecting queries, bodies, or IDs.
+		// Use cases check again, so callers outside HTTP cannot bypass this.
+		_, pattern := mux.Handler(r)
+		if required, ok := gated[pattern]; ok {
+			session, err := s.Session.Active(r.Context(), bearer(r))
+			if err == nil && required == forAdmins && session.User.Role != usecase.RoleAdmin {
+				err = usecase.ErrForbidden
+			}
+			if err != nil {
 				s.fail(w, r, err)
 				return
 			}
@@ -240,6 +270,16 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusNotFound, api.CodeNotFound, "Not found.", nil)
 	case errors.Is(err, usecase.ErrAgentLimit):
 		writeError(w, http.StatusConflict, api.CodeAgentLimitReached, "Agent limit reached. Revoke an agent first.", nil)
+	case errors.Is(err, usecase.ErrForbidden):
+		writeError(w, http.StatusForbidden, api.CodeForbidden, "You are not allowed to do this.", nil)
+	case errors.Is(err, usecase.ErrPasswordChangeRequired):
+		writeError(w, http.StatusForbidden, api.CodePasswordChange, "Change your password to continue.", nil)
+	case errors.Is(err, usecase.ErrWrongPassword):
+		writeError(w, http.StatusUnauthorized, api.CodeInvalidCredentials, "Current password is incorrect.", nil)
+	case errors.Is(err, usecase.ErrEmailTaken):
+		writeError(w, http.StatusConflict, api.CodeEmailTaken, "That email already belongs to a member.", nil)
+	case errors.Is(err, usecase.ErrInvalidInvitation):
+		writeError(w, http.StatusUnauthorized, api.CodeInvalidInvitation, "This invitation is not valid.", nil)
 	default:
 		s.Logger.Error("request failed", "route", r.Pattern, "error", err)
 		writeError(w, http.StatusInternalServerError, api.CodeInternalError, "Something went wrong. Try again.", nil)
@@ -251,10 +291,14 @@ func sessionResponse(s usecase.Session) api.Session {
 		User:      api.User{ID: s.User.ID, TenantID: s.User.TenantID, Name: s.User.Name, Email: s.User.Email, Role: s.User.Role},
 		Tenant:    api.Tenant{ID: s.Tenant.ID, Name: s.Tenant.Name, Slug: s.Tenant.Slug},
 		ExpiresAt: s.ExpiresAt.UTC(),
+
+		MustChangePassword: s.MustChangePassword,
 	}
 }
 
 func authResponse(a usecase.Authentication) api.AuthResponse {
 	s := sessionResponse(a.Session)
-	return api.AuthResponse{Token: a.Token, ExpiresAt: s.ExpiresAt, User: s.User, Tenant: s.Tenant}
+	return api.AuthResponse{
+		Token: a.Token, ExpiresAt: s.ExpiresAt, User: s.User, Tenant: s.Tenant, MustChangePassword: s.MustChangePassword,
+	}
 }

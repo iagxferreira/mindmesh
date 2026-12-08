@@ -138,6 +138,11 @@ func serve(ctx context.Context, env func(string) string) error {
 			Rotate: &usecase.RotateAgentCredential{Sessions: session, Agents: store, Tokens: agentTokens, Now: time.Now},
 			Revoke: &usecase.RevokeAgent{Sessions: session, Agents: store},
 		},
+		Members: &usecase.Members{Sessions: session, Store: store, Passwords: passwords, Codes: security.InviteCodes{}, Now: time.Now},
+		Join: &usecase.Join{
+			Invitations: store, Codes: security.InviteCodes{}, Passwords: passwords, Tokens: tokens, Now: time.Now,
+		},
+		Password: &usecase.ChangePassword{Sessions: session, Store: store, Passwords: passwords},
 		AuthenticateAgent: &usecase.AuthenticateAgent{
 			Agents: store, Tokens: agentTokens, Throttle: httpapi.NewAgentThrottle(time.Now), Now: time.Now,
 		},
