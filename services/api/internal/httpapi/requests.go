@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json/v2"
 	"net/http"
 	"time"
 
@@ -51,17 +52,23 @@ func (s *server) declineRequest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) approveRequest(w http.ResponseWriter, r *http.Request) {
-	// Not api.ApproveRequest: an absent body keeps the draft, while an empty one
-	// is invalid and must not approve text the person cleared.
+	// Not api.ApproveRequest: an absent body keeps the draft, while null or an
+	// empty one is invalid and must not approve text the person cleared.
 	var in struct {
-		ExpectedStatus string  `json:"expectedStatus"`
-		Body           *string `json:"body"`
+		ExpectedStatus string   `json:"expectedStatus"`
+		Body           rawValue `json:"body"`
 	}
 	// An edited reply needs the same room as an answer.
 	if !decodeLimit(w, r, &in, maxAnswerBytes) {
 		return
 	}
-	s.writeRequest(w, r)(s.Respond.Approve(r.Context(), bearer(r), r.PathValue("id"), in.ExpectedStatus, in.Body))
+	body, ok := in.Body.optionalString()
+	if !ok {
+		writeError(w, http.StatusBadRequest, api.CodeValidationError, "Check the submitted fields.",
+			map[string]string{"body": "Use text, or leave it out."})
+		return
+	}
+	s.writeRequest(w, r)(s.Respond.Approve(r.Context(), bearer(r), r.PathValue("id"), in.ExpectedStatus, body))
 }
 
 func (s *server) deferRequest(w http.ResponseWriter, r *http.Request) {
@@ -96,6 +103,18 @@ type rawValue string
 
 // UnmarshalJSON records the value verbatim.
 func (v *rawValue) UnmarshalJSON(data []byte) error { *v = rawValue(data); return nil }
+
+// optionalString is nil for an absent member; null and non-strings are invalid.
+func (v rawValue) optionalString() (*string, bool) {
+	if v == "" {
+		return nil, true
+	}
+	var text string
+	if v == "null" || json.Unmarshal([]byte(v), &text) != nil {
+		return nil, false
+	}
+	return &text, true
+}
 
 func (v rawValue) time() (*time.Time, bool) {
 	if v == "null" {

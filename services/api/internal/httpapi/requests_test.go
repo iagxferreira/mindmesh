@@ -112,6 +112,13 @@ func TestRequestEndpoints(t *testing.T) {
 	} {
 		expectError(t, call(h, "POST", approve, body, auth...), 400, api.CodeValidationError)
 	}
+	// An explicit null is not an omitted body, at any step.
+	for _, status := range []string{"awaiting_send", "awaiting_receipt", "awaiting_reply", "awaiting_acceptance"} {
+		for _, value := range []string{"null", "1"} {
+			body := `{"expectedStatus":"` + status + `","body":` + value + `}`
+			expectError(t, call(h, "POST", approve, body, auth...), 400, api.CodeValidationError)
+		}
+	}
 	expectError(t, call(h, "POST", approve, `{"expectedStatus":"awaiting_send"}`), 401, api.CodeUnauthenticated)
 	agentToken, _, _ := security.AgentTokens{}.NewToken()
 	for _, route := range []string{"/approve", "/decline", "/answer", "/defer"} {
