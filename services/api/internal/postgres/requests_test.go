@@ -47,11 +47,15 @@ func newTeam(t *testing.T, store *postgres.Store, slug string) team {
 
 func ask(t *testing.T, store *postgres.Store, agent usecase.AgentIdentity, title, to string) usecase.Request {
 	t.Helper()
-	request, err := store.CreateRequest(ctx, agent, usecase.NewRequest{Title: title, Body: "b", AddresseeEmail: to, CreatedAt: time.Now()}, 20)
+	request, err := store.CreateRequest(ctx, agent, question(title, to), 20)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return request
+}
+
+func question(title, to string) usecase.NewRequest {
+	return usecase.NewRequest{Kind: usecase.KindPerson, Title: title, Body: "b", AddresseeEmail: to, CreatedAt: time.Now()}
 }
 
 func titles(t *testing.T, store *postgres.Store, viewer usecase.Viewer) []string {
@@ -77,7 +81,7 @@ func TestRequestVisibilityAndActions(t *testing.T) {
 		direct.Owner.ID != a.owner.UserID || direct.Status != "open" || direct.Answer != nil {
 		t.Fatalf("%+v", direct)
 	}
-	if _, err := store.CreateRequest(ctx, a.agent, usecase.NewRequest{Title: "x", Body: "b", AddresseeEmail: "nobody@example.com", CreatedAt: time.Now()}, 20); !errors.Is(err, usecase.ErrNotFound) {
+	if _, err := store.CreateRequest(ctx, a.agent, question("x", "nobody@example.com"), 20); !errors.Is(err, usecase.ErrNotFound) {
 		t.Fatal(err)
 	}
 	for viewer, want := range map[usecase.Viewer][]string{
@@ -97,10 +101,11 @@ func TestRequestVisibilityAndActions(t *testing.T) {
 		a.owner: {direct.ID, usecase.ErrForbidden},
 		b.owner: {everyone.ID, usecase.ErrNotFound},
 	} {
-		_, closeErr := store.CloseRequest(ctx, viewer, c.id, "answered", "no")
+		_, answerErr := store.AnswerRequest(ctx, viewer, c.id, "no")
+		_, declineErr := store.DeclineRequest(ctx, viewer, c.id, "no")
 		_, deferErr := store.DeferRequest(ctx, viewer, c.id, &later)
 		_, clearErr := store.DeferRequest(ctx, viewer, c.id, nil)
-		for _, err := range []error{closeErr, deferErr, clearErr} {
+		for _, err := range []error{answerErr, declineErr, deferErr, clearErr} {
 			if !errors.Is(err, c.want) {
 				t.Fatal(c.want, err)
 			}
@@ -131,11 +136,11 @@ func TestRequestVisibilityAndActions(t *testing.T) {
 	if cleared, err := store.DeferRequest(ctx, a.peer, everyone.ID, nil); err != nil || cleared.DeferredUntil != nil {
 		t.Fatal(cleared, err)
 	}
-	answered, err := store.CloseRequest(ctx, a.addressee, direct.ID, "declined", "not now")
+	answered, err := store.DeclineRequest(ctx, a.addressee, direct.ID, "not now")
 	if err != nil || answered.Status != "declined" || answered.Answer.Body != "not now" || answered.Answer.Responder.ID != a.addressee.UserID {
 		t.Fatal(answered, err)
 	}
-	if _, err := store.CloseRequest(ctx, a.addressee, direct.ID, "answered", "again"); !errors.Is(err, usecase.ErrRequestNotOpen) {
+	if _, err := store.AnswerRequest(ctx, a.addressee, direct.ID, "again"); !errors.Is(err, usecase.ErrRequestNotOpen) {
 		t.Fatal(err)
 	}
 	if _, err := store.DeferRequest(ctx, a.addressee, direct.ID, &later); !errors.Is(err, usecase.ErrRequestNotOpen) {
@@ -162,7 +167,7 @@ func TestRequestVisibilityAndActions(t *testing.T) {
 	if got, err := store.FindRequest(ctx, a.addressee, direct.ID); err != nil || got.AgentName != "coder" {
 		t.Fatal(got, err)
 	}
-	if _, err := store.CreateRequest(ctx, a.agent, usecase.NewRequest{Title: "x", Body: "b", CreatedAt: time.Now()}, 20); !errors.Is(err, usecase.ErrUnauthenticated) {
+	if _, err := store.CreateRequest(ctx, a.agent, question("x", ""), 20); !errors.Is(err, usecase.ErrUnauthenticated) {
 		t.Fatal("revoked agent asked", err)
 	}
 	if teammates, err := store.ListTeammates(ctx, a.agent); err != nil || len(teammates) != 3 {
@@ -180,7 +185,7 @@ func TestFirstAnswerWinsAndOpenLimit(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range cap(results) {
 		wg.Go(func() {
-			_, err := store.CloseRequest(ctx, viewers[i%3], request.ID, "answered", fmt.Sprint(i))
+			_, err := store.AnswerRequest(ctx, viewers[i%3], request.ID, fmt.Sprint(i))
 			results <- err
 		})
 	}
@@ -200,7 +205,7 @@ func TestFirstAnswerWinsAndOpenLimit(t *testing.T) {
 	limited := make(chan error, 8)
 	for range cap(limited) {
 		wg.Go(func() {
-			_, err := store.CreateRequest(ctx, a.agent, usecase.NewRequest{Title: "t", Body: "b", CreatedAt: time.Now()}, 3)
+			_, err := store.CreateRequest(ctx, a.agent, question("t", ""), 3)
 			limited <- err
 		})
 	}

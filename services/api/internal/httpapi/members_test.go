@@ -75,6 +75,7 @@ var gatedRoutes = [][2]string{
 	{"POST", "/v1/fast-track/requests/" + agentID + "/answer"},
 	{"POST", "/v1/fast-track/requests/" + agentID + "/decline"},
 	{"POST", "/v1/fast-track/requests/" + agentID + "/defer"},
+	{"POST", "/v1/fast-track/requests/" + agentID + "/approve"},
 }
 
 func TestPasswordChangeGateAndRoles(t *testing.T) {

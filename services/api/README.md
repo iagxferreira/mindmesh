@@ -83,9 +83,21 @@ until both are applied.
 ## Fast Track
 
 Run `migrate` for `0004_requests.sql`. People list, answer, decline, and defer
-requests under `/v1/fast-track/requests`; agents ask through MCP, at most 20 open
-requests each. Request and answer text is never logged. Revoking an agent keeps
-its requests.
+requests under `/v1/fast-track/requests`; agents ask through MCP, at most 20
+unfinished requests each. Request and answer text is never logged. Revoking an
+agent keeps its requests.
+
+### Agent requests
+
+Contract: `docs/contracts/fast-track-v2.md`; run `migrate` for
+`0007_agent_requests.sql` (readiness fails until then). Existing requests become
+`kind: person`; existing agents keep their scopes.
+
+An agent request moves through four human approvals
+(`POST …/{id}/approve`, or `…/decline`). Visibility is applied in the queries,
+under tenant RLS, and a reply the viewer may not read is never selected.
+`app.request_approvals` is append-only, and an agent request can only be inserted
+in `awaiting_send`.
 
 ## Tests
 

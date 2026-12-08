@@ -50,6 +50,20 @@ func (s *server) declineRequest(w http.ResponseWriter, r *http.Request) {
 	s.writeRequest(w, r)(s.Respond.Decline(r.Context(), bearer(r), r.PathValue("id"), in.Reason))
 }
 
+func (s *server) approveRequest(w http.ResponseWriter, r *http.Request) {
+	// Not api.ApproveRequest: an absent body keeps the draft, while an empty one
+	// is invalid and must not approve text the person cleared.
+	var in struct {
+		ExpectedStatus string  `json:"expectedStatus"`
+		Body           *string `json:"body"`
+	}
+	// An edited reply needs the same room as an answer.
+	if !decodeLimit(w, r, &in, maxAnswerBytes) {
+		return
+	}
+	s.writeRequest(w, r)(s.Respond.Approve(r.Context(), bearer(r), r.PathValue("id"), in.ExpectedStatus, in.Body))
+}
+
 func (s *server) deferRequest(w http.ResponseWriter, r *http.Request) {
 	// until is required: an explicit null clears, an absent member is an error.
 	var in struct {

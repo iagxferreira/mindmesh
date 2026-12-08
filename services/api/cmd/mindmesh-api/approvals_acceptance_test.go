@@ -1,0 +1,144 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"mindmesh.local/api/internal/pgtest"
+	"mindmesh.local/shared/api"
+	"mindmesh.local/shared/client"
+)
+
+type connectedAgent struct {
+	*mcp.ClientSession
+	token string
+}
+
+func connectAgent(t *testing.T, c *client.Client, address, session string, scopes ...string) connectedAgent {
+	t.Helper()
+	ctx := context.Background()
+	agent, err := c.CreateAgent(ctx, session, api.CreateAgentRequest{Name: "Coder", Scopes: scopes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint: "http://" + address + "/mcp", HTTPClient: &http.Client{Transport: agentBearer(agent.Token)},
+		DisableStandaloneSSE: true, MaxRetries: -1,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = connection.Close() })
+	return connectedAgent{connection, agent.Token}
+}
+
+func TestAgentRequestApprovals(t *testing.T) {
+	db := pgtest.New(t)
+	c, address, stop := startServer(t, map[string]string{"DATABASE_URL": db.RuntimeURL, "MINDMESH_REGISTRATION_ENABLED": "true"})
+	defer stop()
+	ctx := context.Background()
+	register := func(slug, name, email string) api.AuthResponse {
+		t.Helper()
+		auth, err := c.Register(ctx, api.RegisterRequest{TenantName: name, TenantSlug: slug, Name: name, Email: email, Password: "owner-only-password"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return auth
+	}
+	alice := register("acme", "Alice", "alice@example.com")
+	stranger := register("other", "Mallory", "bob@example.com")
+	invite, err := c.CreateInvitation(ctx, alice.Token, api.CreateInvitationRequest{Email: "bob@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := c.Join(ctx, api.JoinRequest{TenantSlug: "acme", Code: invite.Code, Name: "Bob", Password: "bobs-own-password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	asker := connectAgent(t, c, address, alice.Token, "requests:create", "requests:read")
+
+	for _, in := range []api.AskTeammateInput{
+		{Title: "t", Body: "b", Kind: "agent"},
+		{Title: "t", Body: "b", Kind: "agent", To: "alice@example.com"},
+		{Title: "t", Body: "b", Kind: "robot", To: "bob@example.com"},
+	} {
+		if _, problem := tool[api.RequestResult](t, asker.ClientSession, "ask_teammate", in); !strings.Contains(problem, "invalid input") {
+			t.Fatal(in, problem)
+		}
+	}
+	asked, problem := tool[api.RequestResult](t, asker.ClientSession, "ask_teammate",
+		api.AskTeammateInput{Title: "Which queue?", Body: "A or B?", To: "bob@example.com", Kind: "agent"})
+	id := asked.Request.ID
+	if problem != "" || asked.Request.Kind != "agent" || asked.Request.Status != api.RequestAwaitingSend ||
+		asked.Request.Approvals == nil || asked.Request.Answer != nil {
+		t.Fatal(asked, problem)
+	}
+	if _, err := c.Request(ctx, bob.Token, id); code(err) != api.CodeNotFound {
+		t.Fatal("addressee saw an unsent request", err)
+	}
+	approve := func(token, status string) (api.Request, error) {
+		return c.ApproveRequest(ctx, token, id, api.ApproveRequest{ExpectedStatus: status})
+	}
+
+	// Agent tokens work on no session endpoint.
+	for _, err := range []error{
+		second(approve(asker.token, api.RequestAwaitingSend)),
+		second(c.DeclineRequest(ctx, asker.token, id, api.DeclineRequest{Reason: "x"})),
+		second(c.AnswerRequest(ctx, asker.token, id, api.AnswerRequest{Body: "x"})),
+		second(c.DeferRequest(ctx, asker.token, id, api.DeferRequest{})),
+		second(c.Request(ctx, asker.token, id)),
+		second(c.Inbox(ctx, asker.token)),
+	} {
+		if code(err) != api.CodeUnauthenticated {
+			t.Fatal("agent token accepted", err)
+		}
+	}
+	// Another workspace sees nothing, even with a matching member email.
+	for _, err := range []error{
+		second(approve(stranger.Token, api.RequestAwaitingSend)),
+		second(c.DeclineRequest(ctx, stranger.Token, id, api.DeclineRequest{Reason: "x"})),
+		second(c.Request(ctx, stranger.Token, id)),
+	} {
+		if code(err) != api.CodeNotFound {
+			t.Fatal("cross-tenant access", err)
+		}
+	}
+
+	if got, err := approve(alice.Token, api.RequestAwaitingSend); err != nil || got.Status != api.RequestAwaitingReceipt {
+		t.Fatal(got, err)
+	}
+	if _, err := approve(alice.Token, api.RequestAwaitingSend); code(err) != api.CodeRequestNotOpen {
+		t.Fatal("stale approval", err)
+	}
+	if _, err := approve(alice.Token, api.RequestAwaitingReceipt); code(err) != api.CodeForbidden {
+		t.Fatal(err)
+	}
+	if got, err := approve(bob.Token, api.RequestAwaitingReceipt); err != nil || got.Status != api.RequestOpen {
+		t.Fatal(got, err)
+	}
+	if got, err := c.AnswerRequest(ctx, bob.Token, id, api.AnswerRequest{Body: "B."}); err != nil || got.Status != api.RequestAwaitingAcceptance {
+		t.Fatal(got, err)
+	}
+	hidden, problem := tool[api.RequestResult](t, asker.ClientSession, "get_request", api.GetRequestInput{ID: id})
+	if problem != "" || hidden.Request.Answer != nil || hidden.Request.Status != api.RequestAwaitingAcceptance {
+		t.Fatal("agent read an unaccepted reply", hidden, problem)
+	}
+	inbox, err := c.Inbox(ctx, alice.Token)
+	if err != nil || len(inbox.Items) != 1 || inbox.Items[0].Answer == nil || inbox.Items[0].Answer.Body != "B." {
+		t.Fatal(inbox, err)
+	}
+	done, err := approve(alice.Token, api.RequestAwaitingAcceptance)
+	if err != nil || done.Status != api.RequestAnswered || len(done.Approvals) != 3 {
+		t.Fatal(done, err)
+	}
+	got, problem := tool[api.RequestResult](t, asker.ClientSession, "get_request", api.GetRequestInput{ID: id})
+	if problem != "" || got.Request.Answer == nil || got.Request.Answer.Body != "B." || len(got.Request.Approvals) != 3 {
+		t.Fatal(got, problem)
+	}
+}
+
+func second[T any](_ T, err error) error { return err }

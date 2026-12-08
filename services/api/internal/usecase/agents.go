@@ -22,7 +22,7 @@ var (
 )
 
 // Scopes lists every known agent scope in ascending order.
-var Scopes = []string{"knowledge:propose", "knowledge:read", "requests:create", "requests:read"}
+var Scopes = []string{"knowledge:propose", "knowledge:read", "requests:create", "requests:read", "requests:respond"}
 
 var idPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
@@ -107,7 +107,7 @@ func (v validator) scopes(field string, values []string) []string {
 		ok = ok && slices.Contains(Scopes, scope)
 	}
 	if !ok {
-		v[field] = "Choose 1–4 different known scopes."
+		v[field] = "Choose 1–5 different known scopes."
 	}
 	return sorted
 }

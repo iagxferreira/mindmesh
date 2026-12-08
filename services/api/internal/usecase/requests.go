@@ -12,11 +12,21 @@ import (
 )
 
 const (
+	// KindPerson is an agent asking people; KindAgent is an agent asking a
+	// teammate's agent, with each person approving what crosses their side.
+	KindPerson = "person"
+	KindAgent  = "agent"
+
+	RequestAwaitingSend       = "awaiting_send"
+	RequestAwaitingReceipt    = "awaiting_receipt"
+	RequestAwaitingReply      = "awaiting_reply"
+	RequestAwaitingAcceptance = "awaiting_acceptance"
+
 	RequestOpen     = "open"
 	RequestAnswered = "answered"
 	RequestDeclined = "declined"
 
-	// MaxOpenRequests bounds one agent's unanswered questions.
+	// MaxOpenRequests bounds one agent's unfinished requests.
 	MaxOpenRequests = 20
 	// InboxLimit bounds one listing.
 	InboxLimit = 100
@@ -32,7 +42,16 @@ const (
 var (
 	ErrRequestNotOpen = errors.New("request is not open")
 	ErrRequestLimit   = errors.New("too many open requests")
+	ErrOwnAddressee   = errors.New("agent requests cannot address the agent's owner")
 )
+
+// approvalTargets is the state each approved step leads to.
+var approvalTargets = map[string]string{
+	RequestAwaitingSend:       RequestAwaitingReceipt,
+	RequestAwaitingReceipt:    RequestOpen,
+	RequestAwaitingReply:      RequestAwaitingAcceptance,
+	RequestAwaitingAcceptance: RequestAnswered,
+}
 
 // MissingScopeError names the scope an agent lacks.
 type MissingScopeError struct{ Scope string }
@@ -49,15 +68,29 @@ type Answer struct {
 	CreatedAt time.Time
 }
 
-// Request is a question from an agent to people.
+// Approval records a person approving the awaiting step named by Step.
+type Approval struct {
+	Step, UserID string
+	CreatedAt    time.Time
+}
+
+// ApprovalStep is one conditional transition. A non-nil Body replaces the reply
+// being approved.
+type ApprovalStep struct {
+	From, To string
+	Body     *string
+}
+
+// Request is a question from an agent.
 type Request struct {
-	ID, Status, Title, Body string
-	AgentID, AgentName      string
-	Owner                   Person
-	Addressee               *Person // nil addresses the whole workspace
-	Answer                  *Answer
-	DeferredUntil           *time.Time // the viewer's, while in the future
-	CreatedAt               time.Time
+	ID, Kind, Status, Title, Body string
+	AgentID, AgentName            string
+	Owner                         Person
+	Addressee                     *Person // nil addresses the whole workspace
+	Answer                        *Answer // nil also when hidden from the viewer
+	Approvals                     []Approval
+	DeferredUntil                 *time.Time // the viewer's, while in the future
+	CreatedAt                     time.Time
 }
 
 // Viewer is a person looking at requests.
@@ -68,12 +101,19 @@ type Viewer struct {
 
 // InboxStore enforces visibility and action permissions. Invisible requests are
 // ErrNotFound; visible ones the viewer may not act on are ErrForbidden; closed
-// ones are ErrRequestNotOpen.
+// or no longer matching ones are ErrRequestNotOpen. Every transition is atomic
+// and conditional on the current state.
 type InboxStore interface {
 	ListRequests(ctx context.Context, viewer Viewer, limit int) ([]Request, error)
 	FindRequest(ctx context.Context, viewer Viewer, id string) (Request, error)
-	// CloseRequest records the first answer or decline atomically.
-	CloseRequest(ctx context.Context, viewer Viewer, id, status, body string) (Request, error)
+	// AnswerRequest records a person's reply to an open request. An agent request
+	// then awaits the requester's acceptance; a person request is answered.
+	AnswerRequest(ctx context.Context, viewer Viewer, id, body string) (Request, error)
+	// DeclineRequest ends a request while the viewer is being waited on.
+	DeclineRequest(ctx context.Context, viewer Viewer, id, reason string) (Request, error)
+	// ApproveRequest applies step if the request is still in step.From and the
+	// viewer is the person being waited on, and records the approval.
+	ApproveRequest(ctx context.Context, viewer Viewer, id string, step ApprovalStep) (Request, error)
 	// DeferRequest sets or, with nil, clears the viewer's deferral.
 	DeferRequest(ctx context.Context, viewer Viewer, id string, until *time.Time) (Request, error)
 }
@@ -85,7 +125,7 @@ type ListFastTrackRequests struct {
 	Now      func() time.Time
 }
 
-// Execute returns open requests first, then newest.
+// Execute returns unfinished requests first, then newest.
 func (u *ListFastTrackRequests) Execute(ctx context.Context, token string) ([]Request, error) {
 	session, err := u.Sessions.Active(ctx, token)
 	if err != nil {
@@ -129,17 +169,19 @@ func (u *RespondToRequest) Get(ctx context.Context, token, id string) (Request, 
 	return u.Requests.FindRequest(ctx, v, id)
 }
 
-// Answer closes the request with a reply.
+// Answer replies to an open request.
 func (u *RespondToRequest) Answer(ctx context.Context, token, id, body string) (Request, error) {
-	return u.close(ctx, token, id, RequestAnswered, "body", body)
+	return u.write(ctx, token, id, "body", body, u.Requests.AnswerRequest)
 }
 
-// Decline closes the request with a reason.
+// Decline ends the request with a reason.
 func (u *RespondToRequest) Decline(ctx context.Context, token, id, reason string) (Request, error) {
-	return u.close(ctx, token, id, RequestDeclined, "reason", reason)
+	return u.write(ctx, token, id, "reason", reason, u.Requests.DeclineRequest)
 }
 
-func (u *RespondToRequest) close(ctx context.Context, token, id, status, field, text string) (Request, error) {
+func (u *RespondToRequest) write(ctx context.Context, token, id, field, text string,
+	store func(context.Context, Viewer, string, string) (Request, error),
+) (Request, error) {
 	v, err := u.open(ctx, token, id)
 	if err != nil {
 		return Request{}, err
@@ -149,7 +191,33 @@ func (u *RespondToRequest) close(ctx context.Context, token, id, status, field, 
 	if err := invalid.err(); err != nil {
 		return Request{}, err
 	}
-	return u.Requests.CloseRequest(ctx, v, id, status, text)
+	return store(ctx, v, id, text)
+}
+
+// Approve approves the step the caller was shown. body, allowed only for a reply,
+// replaces the draft.
+func (u *RespondToRequest) Approve(ctx context.Context, token, id, expectedStatus string, body *string) (Request, error) {
+	v, err := u.open(ctx, token, id)
+	if err != nil {
+		return Request{}, err
+	}
+	invalid := validator{}
+	step := ApprovalStep{From: expectedStatus, To: approvalTargets[expectedStatus]}
+	if step.To == "" {
+		invalid["expectedStatus"] = "Use the awaiting status being approved."
+	}
+	switch {
+	case body == nil:
+	case expectedStatus != RequestAwaitingReply:
+		invalid["body"] = "Only a reply awaiting approval can be edited."
+	default:
+		text := invalid.text("body", *body, maxText)
+		step.Body = &text
+	}
+	if err := invalid.err(); err != nil {
+		return Request{}, err
+	}
+	return u.Requests.ApproveRequest(ctx, v, id, step)
 }
 
 // Defer postpones the request for this viewer only.
@@ -183,15 +251,16 @@ type Teammate struct {
 
 // NewRequest is a validated question. An empty AddresseeEmail addresses everyone.
 type NewRequest struct {
-	Title, Body, AddresseeEmail string
-	CreatedAt                   time.Time
+	Kind, Title, Body, AddresseeEmail string
+	CreatedAt                         time.Time
 }
 
 // AgentRequestStore serves requests on behalf of one agent.
 type AgentRequestStore interface {
 	ListTeammates(ctx context.Context, agent AgentIdentity) ([]Teammate, error)
-	// CreateRequest returns ErrRequestLimit at limit open requests, ErrNotFound for
-	// an unknown addressee and ErrUnauthenticated for a revoked agent.
+	// CreateRequest returns ErrRequestLimit at limit unfinished requests,
+	// ErrNotFound for an unknown addressee, ErrOwnAddressee for an agent request
+	// to the agent's owner and ErrUnauthenticated for a revoked agent.
 	CreateRequest(ctx context.Context, agent AgentIdentity, request NewRequest, limit int) (Request, error)
 	// FindAgentRequest returns only requests this agent created.
 	FindAgentRequest(ctx context.Context, agent AgentIdentity, id string) (Request, error)
@@ -218,22 +287,41 @@ func (u *AgentRequests) Teammates(ctx context.Context, agent AgentIdentity) ([]T
 	return u.Requests.ListTeammates(ctx, agent)
 }
 
-// Ask creates a request. to is a member email, or empty for the workspace.
-func (u *AgentRequests) Ask(ctx context.Context, agent AgentIdentity, title, body, to string) (Request, error) {
+// Question is the unvalidated input of Ask. To is a member email, or empty for
+// the workspace; Kind defaults to a person request.
+type Question struct{ Title, Body, To, Kind string }
+
+// Ask creates a request. An agent request waits for the owner's approval.
+func (u *AgentRequests) Ask(ctx context.Context, agent AgentIdentity, question Question) (Request, error) {
 	if err := requireScope(agent, scopeAsk); err != nil {
 		return Request{}, err
 	}
 	v := validator{}
-	in := NewRequest{Title: v.text("title", title, maxTitle), Body: v.text("body", body, maxText), CreatedAt: u.Now().UTC().Truncate(time.Microsecond)}
-	if to != "" {
-		in.AddresseeEmail = v.email("to", to)
+	in := NewRequest{
+		Kind: question.Kind, Title: v.text("title", question.Title, maxTitle), Body: v.text("body", question.Body, maxText),
+		CreatedAt: u.Now().UTC().Truncate(time.Microsecond),
+	}
+	switch in.Kind {
+	case "":
+		in.Kind = KindPerson
+	case KindPerson, KindAgent:
+	default:
+		v["kind"] = "Use person or agent."
+	}
+	if question.To != "" {
+		in.AddresseeEmail = v.email("to", question.To)
+	} else if in.Kind == KindAgent {
+		v["to"] = "An agent request needs a teammate's email."
 	}
 	if err := v.err(); err != nil {
 		return Request{}, err
 	}
 	request, err := u.Requests.CreateRequest(ctx, agent, in, MaxOpenRequests)
-	if errors.Is(err, ErrNotFound) {
+	switch {
+	case errors.Is(err, ErrNotFound):
 		return Request{}, &ValidationError{Fields: map[string]string{"to": "No member of this workspace has that email."}}
+	case errors.Is(err, ErrOwnAddressee):
+		return Request{}, &ValidationError{Fields: map[string]string{"to": "Choose a teammate other than your owner."}}
 	}
 	return request, err
 }

@@ -12,6 +12,7 @@ type fakeRequests struct {
 	calls     int
 	created   NewRequest
 	closed    [2]string
+	approved  ApprovalStep
 	createErr error
 }
 
@@ -26,9 +27,19 @@ func (f *fakeRequests) FindRequest(context.Context, Viewer, string) (Request, er
 	f.calls++
 	return Request{}, nil
 }
-func (f *fakeRequests) CloseRequest(_ context.Context, _ Viewer, _, status, body string) (Request, error) {
+func (f *fakeRequests) AnswerRequest(_ context.Context, _ Viewer, _, body string) (Request, error) {
 	f.calls++
-	f.closed = [2]string{status, body}
+	f.closed = [2]string{"answered", body}
+	return Request{}, nil
+}
+func (f *fakeRequests) DeclineRequest(_ context.Context, _ Viewer, _, reason string) (Request, error) {
+	f.calls++
+	f.closed = [2]string{"declined", reason}
+	return Request{}, nil
+}
+func (f *fakeRequests) ApproveRequest(_ context.Context, _ Viewer, _ string, step ApprovalStep) (Request, error) {
+	f.calls++
+	f.approved = step
 	return Request{}, nil
 }
 func (f *fakeRequests) DeferRequest(context.Context, Viewer, string, *time.Time) (Request, error) {
@@ -87,6 +98,53 @@ func TestRespondToRequest(t *testing.T) {
 	}
 }
 
+func TestApprove(t *testing.T) {
+	ctx := context.Background()
+	store := &fakeRequests{}
+	respond := &RespondToRequest{Sessions: sessionAs(RoleMember, false), Requests: store, Now: func() time.Time { return fixed }}
+	for from, to := range map[string]string{
+		"awaiting_send": "awaiting_receipt", "awaiting_receipt": "open",
+		"awaiting_reply": "awaiting_acceptance", "awaiting_acceptance": "answered",
+	} {
+		if _, err := respond.Approve(ctx, "ok", agentID, from, nil); err != nil || store.approved != (ApprovalStep{From: from, To: to}) {
+			t.Fatal(from, err, store.approved)
+		}
+	}
+	edited := "  better\n"
+	if _, err := respond.Approve(ctx, "ok", agentID, RequestAwaitingReply, &edited); err != nil ||
+		store.approved.Body == nil || *store.approved.Body != "better" {
+		t.Fatal(err, store.approved)
+	}
+	calls := store.calls
+	var invalid *ValidationError
+	empty, blank, long := "", " \n ", strings.Repeat("a", 8001)
+	for _, c := range []struct {
+		from  string
+		body  *string
+		field string
+	}{
+		{"", nil, "expectedStatus"}, {"open", nil, "expectedStatus"}, {"answered", nil, "expectedStatus"},
+		{"declined", nil, "expectedStatus"},
+		{RequestAwaitingReply, &empty, "body"}, {RequestAwaitingReply, &blank, "body"}, {RequestAwaitingReply, &long, "body"},
+		{RequestAwaitingSend, &edited, "body"}, {RequestAwaitingReceipt, &edited, "body"},
+		{RequestAwaitingAcceptance, &edited, "body"}, {RequestAwaitingAcceptance, &empty, "body"},
+	} {
+		if _, err := respond.Approve(ctx, "ok", agentID, c.from, c.body); !errors.As(err, &invalid) || invalid.Fields[c.field] == "" {
+			t.Fatal(c, err)
+		}
+	}
+	if _, err := respond.Approve(ctx, "ok", "nope", RequestAwaitingSend, nil); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	respond.Sessions = sessionAs(RoleMember, true)
+	if _, err := respond.Approve(ctx, "ok", agentID, RequestAwaitingSend, nil); !errors.Is(err, ErrPasswordChangeRequired) {
+		t.Fatal(err)
+	}
+	if store.calls != calls {
+		t.Fatal("rejected approval reached storage")
+	}
+}
+
 func TestAgentRequests(t *testing.T) {
 	ctx := context.Background()
 	store := &fakeRequests{}
@@ -94,7 +152,7 @@ func TestAgentRequests(t *testing.T) {
 	none := AgentIdentity{Scopes: []string{"knowledge:read"}}
 	var scope *MissingScopeError
 	_, teammatesErr := requests.Teammates(ctx, none)
-	_, askErr := requests.Ask(ctx, none, "t", "b", "")
+	_, askErr := requests.Ask(ctx, none, Question{Title: "t", Body: "b"})
 	_, getErr := requests.Get(ctx, none, agentID)
 	for err, want := range map[error]string{teammatesErr: "requests:create", askErr: "requests:create", getErr: "requests:read"} {
 		if !errors.As(err, &scope) || scope.Scope != want {
@@ -105,16 +163,35 @@ func TestAgentRequests(t *testing.T) {
 		t.Fatal("unscoped call reached storage")
 	}
 	agent := AgentIdentity{Scopes: []string{scopeAsk, scopeRead}}
-	if _, err := requests.Ask(ctx, agent, " Title ", " Body ", " Kim@Example.com "); err != nil ||
-		store.created.Title != "Title" || store.created.Body != "Body" || store.created.AddresseeEmail != "kim@example.com" {
+	if _, err := requests.Ask(ctx, agent, Question{Title: " Title ", Body: " Body ", To: " Kim@Example.com "}); err != nil ||
+		store.created.Kind != KindPerson || store.created.Title != "Title" || store.created.Body != "Body" || store.created.AddresseeEmail != "kim@example.com" {
 		t.Fatal(err, store.created)
 	}
 	var invalid *ValidationError
-	if _, err := requests.Ask(ctx, agent, strings.Repeat("a", 201), "", "nobody"); !errors.As(err, &invalid) || len(invalid.Fields) != 3 {
+	if _, err := requests.Ask(ctx, agent, Question{Title: strings.Repeat("a", 201), To: "nobody"}); !errors.As(err, &invalid) || len(invalid.Fields) != 3 {
+		t.Fatal(err)
+	}
+	calls := store.calls
+	for field, question := range map[string]Question{
+		"kind": {Title: "t", Body: "b", Kind: "robot"},
+		"to":   {Title: "t", Body: "b", Kind: KindAgent},
+	} {
+		if _, err := requests.Ask(ctx, agent, question); !errors.As(err, &invalid) || len(invalid.Fields) != 1 || invalid.Fields[field] == "" {
+			t.Fatal(field, err)
+		}
+	}
+	if store.calls != calls {
+		t.Fatal("invalid question reached storage")
+	}
+	if _, err := requests.Ask(ctx, agent, Question{Title: "t", Body: "b", To: "kim@example.com", Kind: KindAgent}); err != nil || store.created.Kind != KindAgent {
+		t.Fatal(err, store.created)
+	}
+	store.createErr = ErrOwnAddressee
+	if _, err := requests.Ask(ctx, agent, Question{Title: "t", Body: "b", To: "me@example.com", Kind: KindAgent}); !errors.As(err, &invalid) || invalid.Fields["to"] == "" {
 		t.Fatal(err)
 	}
 	store.createErr = ErrNotFound
-	if _, err := requests.Ask(ctx, agent, "t", "b", "gone@example.com"); !errors.As(err, &invalid) || invalid.Fields["to"] == "" {
+	if _, err := requests.Ask(ctx, agent, Question{Title: "t", Body: "b", To: "gone@example.com"}); !errors.As(err, &invalid) || invalid.Fields["to"] == "" {
 		t.Fatal(err)
 	}
 	if _, err := requests.Get(ctx, agent, "nope"); !errors.Is(err, ErrNotFound) {

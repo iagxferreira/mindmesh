@@ -20,9 +20,13 @@ func utc(t *time.Time) *time.Time {
 // Request maps a Fast Track request.
 func Request(r usecase.Request) api.Request {
 	out := api.Request{
-		ID: r.ID, Status: r.Status, Title: r.Title, Body: r.Body,
+		ID: r.ID, Kind: r.Kind, Status: r.Status, Title: r.Title, Body: r.Body,
+		Approvals:     make([]api.Approval, len(r.Approvals)),
 		Requester:     api.Requester{AgentID: r.AgentID, AgentName: r.AgentName, OwnerID: r.Owner.ID, OwnerName: r.Owner.Name},
 		DeferredUntil: utc(r.DeferredUntil), CreatedAt: r.CreatedAt.UTC(),
+	}
+	for i, a := range r.Approvals {
+		out.Approvals[i] = api.Approval{Step: a.Step, UserID: a.UserID, CreatedAt: a.CreatedAt.UTC()}
 	}
 	if r.Addressee != nil {
 		out.Addressee = &api.Person{ID: r.Addressee.ID, Name: r.Addressee.Name}

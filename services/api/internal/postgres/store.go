@@ -70,8 +70,8 @@ func (s *Store) Ready(ctx context.Context) error {
 	err = s.pool.QueryRow(ctx, `
 		SELECT (SELECT count(*) FROM app.schema_migrations WHERE version = ANY($1)) = cardinality($1::int[])
 			AND (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-				WHERE n.nspname = 'app' AND c.relname IN ('tenants', 'users', 'sessions', 'agents', 'invitations', 'requests', 'request_deferrals')
-				AND c.relrowsecurity AND c.relforcerowsecurity) = 7`, versions).Scan(&ready)
+				WHERE n.nspname = 'app' AND c.relname IN ('tenants', 'users', 'sessions', 'agents', 'invitations', 'requests', 'request_deferrals', 'request_approvals')
+				AND c.relrowsecurity AND c.relforcerowsecurity) = 8`, versions).Scan(&ready)
 	if err != nil {
 		return fmt.Errorf("check readiness: %w", err)
 	}
