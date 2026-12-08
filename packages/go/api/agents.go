@@ -8,10 +8,14 @@ const (
 	ScopeKnowledgePropose = "knowledge:propose"
 	ScopeRequestsCreate   = "requests:create"
 	ScopeRequestsRead     = "requests:read"
+	ScopeRequestsRespond  = "requests:respond"
 )
 
 // AgentScopes lists every known scope in ascending order.
-var AgentScopes = []string{ScopeKnowledgePropose, ScopeKnowledgeRead, ScopeRequestsCreate, ScopeRequestsRead}
+var AgentScopes = []string{
+	ScopeKnowledgePropose, ScopeKnowledgeRead,
+	ScopeRequestsCreate, ScopeRequestsRead, ScopeRequestsRespond,
+}
 
 // AgentTokenPrefix identifies agent credentials, so secret scanners can find leaks.
 const AgentTokenPrefix = "mma_"
