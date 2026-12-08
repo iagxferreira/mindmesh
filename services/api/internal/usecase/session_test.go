@@ -32,7 +32,7 @@ type fakeAccounts struct {
 func (f *fakeAccounts) FindCredentials(context.Context, string, string) (Credentials, error) {
 	return f.credentials, f.findErr
 }
-func (f *fakeAccounts) IssueSession(_ context.Context, _, _ string, _ []byte, expires time.Time) (Account, error) {
+func (f *fakeAccounts) IssueSession(_ context.Context, _ Credentials, _ []byte, expires time.Time) (Account, error) {
 	f.issued++
 	f.expiresAt = expires
 	return Account{}, f.issueErr
@@ -64,6 +64,7 @@ func TestLogin(t *testing.T) {
 		"lookup outage":  {fakeAccounts{findErr: boom}, "correct password", nil, boom, ""},
 		"verify failure": {fakeAccounts{credentials: good}, "correct password", boom, boom, good.PasswordHash},
 		"issue outage":   {fakeAccounts{credentials: good, issueErr: boom}, "correct password", nil, boom, good.PasswordHash},
+		"replaced since": {fakeAccounts{credentials: good, issueErr: ErrInvalidCredentials}, "correct password", nil, ErrInvalidCredentials, good.PasswordHash},
 	} {
 		var verified []string
 		login, err := NewLogin(context.Background(), &c.accounts, fakeVerifier{verified: &verified, err: c.verifyErr}, fakeTokens{}, func() time.Time { return fixed })
@@ -81,7 +82,7 @@ func TestLogin(t *testing.T) {
 		if name == "success" && (got.Token != "token" || c.accounts.expiresAt != got.ExpiresAt || got.ExpiresAt.Sub(fixed.Truncate(time.Second)) != SessionTTL) {
 			t.Errorf("%s: %+v", name, got)
 		}
-		if (c.want == ErrInvalidCredentials) && c.accounts.issued != 0 {
+		if c.want == ErrInvalidCredentials && c.accounts.issueErr == nil && c.accounts.issued != 0 {
 			t.Errorf("%s: issued a session", name)
 		}
 		var invalid *ValidationError

@@ -30,11 +30,13 @@ func TestStoreSessions(t *testing.T) {
 	}
 	expires := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
 	second := digest()
-	if account, err := store.IssueSession(ctx, a.Tenant.ID, a.User.ID, second, expires); err != nil || account != a {
+	verified := usecase.Credentials{TenantID: a.Tenant.ID, UserID: a.User.ID, PasswordHash: "hash-alpha"}
+	if account, err := store.IssueSession(ctx, verified, second, expires); err != nil || account != a {
 		t.Fatal(account, err)
 	}
 	mismatched := digest()
-	if _, err := store.IssueSession(ctx, a.Tenant.ID, b.User.ID, mismatched, expires); err == nil {
+	foreign := usecase.Credentials{TenantID: a.Tenant.ID, UserID: b.User.ID, PasswordHash: "hash-bravo"}
+	if _, err := store.IssueSession(ctx, foreign, mismatched, expires); !errors.Is(err, usecase.ErrInvalidCredentials) {
 		t.Fatal("issued a mismatched identity")
 	}
 	if _, err := store.FindSession(ctx, mismatched); !errors.Is(err, usecase.ErrUnauthenticated) {

@@ -14,10 +14,12 @@ type LoginInput struct{ TenantSlug, Email, Password string }
 type Credentials struct{ TenantID, UserID, PasswordHash string }
 
 // LoginStore looks up credentials and issues sessions. FindCredentials returns
-// ErrInvalidCredentials when no account matches exactly.
+// ErrInvalidCredentials when no account matches exactly. IssueSession returns it
+// when the verified credentials are no longer current, checked atomically with
+// the insert.
 type LoginStore interface {
 	FindCredentials(ctx context.Context, tenantSlug, email string) (Credentials, error)
-	IssueSession(ctx context.Context, tenantID, userID string, tokenDigest []byte, expiresAt time.Time) (Account, error)
+	IssueSession(ctx context.Context, verified Credentials, tokenDigest []byte, expiresAt time.Time) (Account, error)
 }
 
 // PasswordVerifier hashes (for the dummy verifier) and checks passwords.
@@ -77,7 +79,7 @@ func (u *Login) Execute(ctx context.Context, in LoginInput) (Authentication, err
 		return Authentication{}, fmt.Errorf("generate token: %w", err)
 	}
 	expiresAt := expiry(u.now)
-	account, err := u.accounts.IssueSession(ctx, credentials.TenantID, credentials.UserID, digest, expiresAt)
+	account, err := u.accounts.IssueSession(ctx, credentials, digest, expiresAt)
 	if err != nil {
 		return Authentication{}, fmt.Errorf("issue session: %w", err)
 	}

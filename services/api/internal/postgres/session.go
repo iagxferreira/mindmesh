@@ -26,15 +26,22 @@ func (s *Store) FindCredentials(ctx context.Context, tenantSlug, email string) (
 	return c, nil
 }
 
-// IssueSession stores a digest for a verified account and returns its metadata.
-func (s *Store) IssueSession(ctx context.Context, tenantID, userID string, tokenDigest []byte, expiresAt time.Time) (usecase.Account, error) {
+// IssueSession stores a digest for a verified account and returns its metadata,
+// unless its password verifier has been replaced since it was read.
+func (s *Store) IssueSession(ctx context.Context, verified usecase.Credentials, tokenDigest []byte, expiresAt time.Time) (usecase.Account, error) {
 	var account usecase.Account
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, "SELECT auth.issue_session($1, $2, $3, $4)", tenantID, userID, tokenDigest, expiresAt)
+		var issued bool
+		err := tx.QueryRow(ctx, "SELECT auth.issue_verified_session($1, $2, $3, $4, $5)",
+			verified.TenantID, verified.UserID, verified.PasswordHash, tokenDigest, expiresAt,
+		).Scan(&issued)
 		if err != nil {
 			return err
 		}
-		account, err = readAccount(ctx, tx, tenantID, userID)
+		if !issued {
+			return usecase.ErrInvalidCredentials
+		}
+		account, err = readAccount(ctx, tx, verified.TenantID, verified.UserID)
 		return err
 	})
 	if err != nil {
