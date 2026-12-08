@@ -165,10 +165,21 @@ func printConnected(env Env, store credentials.Store, meta credentials.Metadata)
 	fmt.Fprintf(out, "Expires:     %s\n", meta.ExpiresAt.Local().Format("2006-01-02"))
 	fmt.Fprintf(out, "Token file:  %s (the token is never printed)\n\n", tokenPath)
 	fmt.Fprintf(out, "Connect your coding agent with this stdio MCP server:\n\n")
-	fmt.Fprintf(out, "  Claude Code:\n    claude mcp add mindmesh -- %s mcp --agent %s\n\n", command, meta.AgentID)
+	fmt.Fprintf(out, "  Claude Code:\n    claude mcp add mindmesh -- %s mcp --agent %s\n\n", shellQuote(command), meta.AgentID)
 	fmt.Fprintf(out, "  MCP JSON config (mcpServers format):\n")
 	fmt.Fprintf(out, "    {\"mcpServers\": {\"mindmesh\": {\"command\": %q, \"args\": [\"mcp\", \"--agent\", %q]}}}\n", command, meta.AgentID)
 	return nil
+}
+
+// shellQuote returns s quoted for a POSIX shell when it contains characters the
+// shell would interpret, so a pasted command survives spaces and metacharacters.
+// Ordinary paths are returned unchanged.
+func shellQuote(s string) string {
+	const safe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-"
+	if s != "" && strings.Trim(s, safe) == "" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func agentList(ctx context.Context, args []string, env Env) error {

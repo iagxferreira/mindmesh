@@ -160,6 +160,39 @@ func TestListShowsAgentsAndLocalTokens(t *testing.T) {
 	}
 }
 
+func TestShellQuote(t *testing.T) {
+	tests := []struct{ name, in, want string }{
+		{"plain", "/usr/local/bin/mindmesh", "/usr/local/bin/mindmesh"},
+		{"spaces", "/Users/Iago Fer reira/bin/mindmesh", "'/Users/Iago Fer reira/bin/mindmesh'"},
+		{"single quote", "/Users/iago's tools/mindmesh", `'/Users/iago'\''s tools/mindmesh'`},
+		{"dollar", "/tmp/$HOME/mindmesh", "'/tmp/$HOME/mindmesh'"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := shellQuote(tt.in); got != tt.want {
+				t.Errorf("shellQuote(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestConnectQuotesExecutablePathInPrintedCommand(t *testing.T) {
+	_, srv := newFakeAPI(t)
+	h := newHarness(t, password)
+	h.env.Executable = func() (string, error) { return "/opt/My Tools/mindmesh", nil }
+	code, out := h.run(connectArgs(srv.URL)...)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	command := "claude mcp add mindmesh -- '/opt/My Tools/mindmesh' mcp --agent " + agentID
+	if !strings.Contains(out, command) {
+		t.Errorf("output missing %q:\n%s", command, out)
+	}
+	if !strings.Contains(out, `"command": "/opt/My Tools/mindmesh"`) {
+		t.Errorf("JSON config should stay unquoted:\n%s", out)
+	}
+}
+
 func TestVersion(t *testing.T) {
 	for _, arg := range []string{"version", "--version"} {
 		h := newHarness(t, "")
