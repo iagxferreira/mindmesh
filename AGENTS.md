@@ -20,6 +20,10 @@ codes and admin-created accounts) and the Fast Track ask/answer loop, per
 `docs/contracts/fast-track-v1.md`. Do not implement workers, knowledge, billing,
 or web administration.
 
+**Approved on 2026-12-08:** agent-to-agent requests with approvals and desktop
+notifications, per `docs/contracts/fast-track-v2.md` and plan 004. Free models
+may take bounded tasks; paid models review them. No GitHub CI for now.
+
 **The user approved implementation and the three planned agent launches on
 2026-12-07.** Creating or updating further plans/definitions does not authorize
 scope expansion.
