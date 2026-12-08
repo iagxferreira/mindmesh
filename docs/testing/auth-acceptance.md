@@ -6,6 +6,9 @@ automatic server startup, or fixture cleanup is performed. Run only against a
 disposable isolated deployment; uniquely named QA tenants remain for inspection.
 Never point these commands at a shared pilot/production server.
 
+For the integrated members and Fast Track slice, see
+[the Fast Track security review](review-fast-track-security.md) for newer live evidence.
+
 ## Evidence boundaries
 
 | Layer | What it proves | Current evidence |
@@ -49,8 +52,9 @@ Live entry points **fail**, rather than skip, when their configuration is absent
 | `make live-http` | `MINDMESH_ACCEPTANCE=isolated`, `MINDMESH_API_URL` |
 | `make live-pg` | HTTP requirements plus `MINDMESH_DB_FIXTURES=allow` and all three role URLs below |
 | `make live-agents` | Same isolated HTTP/PG prerequisites; real agent migration and MCP endpoint required |
+| `make live-fast-track` | Same isolated HTTP/PG prerequisites; runs `TestLiveMembers` and `TestLiveFastTrackRequests` with the race detector |
 | `make live-cli` | Same isolated HTTP/PG prerequisites plus `MINDMESH_CLI_BINARY`, an absolute executable path |
-| `make acceptance` | All HTTP/PG requirements; HTTP, PostgreSQL, then agents/MCP, serialized even under `make -j` |
+| `make acceptance` | All HTTP/PG requirements; runs auth HTTP, PostgreSQL, agents/MCP, then members/Fast Track, serialized even under `make -j` |
 | `make live-rate-login` / `make live-rate-register` | HTTP requirements plus `MINDMESH_RATE_LIMIT_ATTEMPTS=1..1000`; run separately with fresh limiter state |
 
 Go must be available; API/PostgreSQL must already be running and migrated.
