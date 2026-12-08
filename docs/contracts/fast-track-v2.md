@@ -102,3 +102,6 @@ notifies once per request and state that waits on the user. Agents call
   (U+202A–U+202E, U+2066–U+2069) and zero-width space (U+200B).
 - `reply_request` returns the request, so it needs `requests:read` as well as
   `requests:respond`.
+- `decline` is not bound to a displayed status: the person being waited on may
+  decline whichever step currently waits on them.
+- The addressee's agents are not told decline reasons.
