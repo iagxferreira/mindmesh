@@ -125,3 +125,19 @@ func TestApproveSendsTheShownStatus(t *testing.T) {
 		t.Fatalf("stale: %+v", got.Problem)
 	}
 }
+
+func TestApproveRejectsABlankReply(t *testing.T) {
+	f := newFakeRequests()
+	a := connected(t, f)
+	a.Login(api.LoginRequest{})
+	before := len(f.bodies)
+	for _, body := range []string{"", " \n\t"} {
+		got := a.Approve(requestID, api.RequestAwaitingReply, body)
+		if got.Problem == nil || got.Problem.Code != api.CodeValidationError {
+			t.Fatalf("%q: %+v", body, got.Problem)
+		}
+	}
+	if len(f.bodies) != before {
+		t.Fatalf("sent: %v", f.bodies[before:])
+	}
+}

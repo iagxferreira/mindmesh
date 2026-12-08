@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"mindmesh.local/shared/api"
@@ -60,6 +61,10 @@ func (a *App) Decline(id, reason string) RequestResult {
 // Approve approves the step that was shown. body is the reply text for
 // awaiting_reply and empty otherwise.
 func (a *App) Approve(id, expectedStatus, body string) RequestResult {
+	// A blank body is omitted on the wire, which would approve the unedited draft.
+	if expectedStatus == api.RequestAwaitingReply && strings.TrimSpace(body) == "" {
+		return RequestResult{Problem: failure(api.CodeValidationError, "Enter the reply you are approving.").Problem}
+	}
 	return a.onRequest(id, func() (api.Request, error) {
 		return a.client.ApproveRequest(a.ctx, a.token, id, api.ApproveRequest{ExpectedStatus: expectedStatus, Body: body})
 	})
