@@ -293,8 +293,13 @@ func TestLiveAgentRequests(t *testing.T) {
 			got, err := h.api.DeclineRequest(t.Context(), scenario.decliner.token, id, in)
 			check(t, err == nil, "waiting member could not decline from "+scenario.status)
 			assert(t, got, id, api.RequestDeclined, scenario.approvals, in.Reason, scenario.decliner)
+			// The requesting agent learns the reason only when its own owner declined.
+			agentReason := ""
+			if scenario.decliner.id() == owner.id() {
+				agentReason = in.Reason
+			}
 			expectViews(t, id, api.RequestDeclined, scenario.approvals,
-				disclosure{in.Reason, in.Reason, in.Reason, scenario.decliner})
+				disclosure{in.Reason, in.Reason, agentReason, scenario.decliner})
 			expectRequestError(t, h, scenario.decliner, http.MethodPost, requestPath(id, "decline"), encode(in),
 				http.StatusConflict, api.CodeRequestNotOpen)
 			// A known ID still must not disclose a request declined before receipt.
