@@ -95,3 +95,8 @@ notifies once per request and state that waits on the user. Agents call
   window counts from when the request finished.
 - Rolling the API back, or running v1 and v2 together, is unsupported once agent
   requests exist: v1 code ignores the new states.
+- For agent requests, the requesting agent sees a decline reason only when its
+  own owner declined. Otherwise it sees `declined` with `answer: null`.
+- Titles, bodies, replies and reasons reject Unicode tag characters
+  (U+E0000–U+E007F), bidirectional embedding, override and isolate controls
+  (U+202A–U+202E, U+2066–U+2069) and zero-width space (U+200B).
