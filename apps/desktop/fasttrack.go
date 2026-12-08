@@ -28,9 +28,19 @@ func (a *App) Inbox() InboxResult {
 	if current.Problem != nil || current.Session.MustChangePassword {
 		return InboxResult{Problem: current.Problem, Session: current.Session}
 	}
-	inbox, err := a.client.Inbox(a.ctx, a.token)
+	lease := a.session.Load()
+	if lease == nil {
+		return InboxResult{Problem: expired().Problem}
+	}
+	inbox, err := a.client.Inbox(lease.ctx, a.token)
 	if err != nil {
+		if lease.ctx.Err() != nil || a.session.Load() != lease {
+			return InboxResult{Problem: expired().Problem}
+		}
 		return InboxResult{Problem: a.protectedFailure(err).Problem}
+	}
+	if lease.ctx.Err() != nil || a.session.Load() != lease {
+		return InboxResult{Problem: expired().Problem}
 	}
 	return InboxResult{Session: current.Session, Requests: inbox.Items}
 }

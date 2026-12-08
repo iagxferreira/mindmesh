@@ -6,11 +6,19 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mindmesh.local/shared/api"
 	"mindmesh.local/shared/client"
 )
+
+// sessionLease is the cancellable context for one signed-in session's
+// background refreshes. Sign out cancels it before taking mu.
+type sessionLease struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
 
 // App exposes actions, never the HTTP client or authentication secrets.
 type App struct {
@@ -19,6 +27,7 @@ type App struct {
 	client    *client.Client
 	token     string
 	expiresAt time.Time
+	session   atomic.Pointer[sessionLease]
 }
 
 type Problem struct {
@@ -39,8 +48,7 @@ func (a *App) SetServer(serverURL string) Result {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.client = nil
-	a.token = ""
-	a.expiresAt = time.Time{}
+	a.clearSession()
 	c, err := client.New(serverURL)
 	if err != nil {
 		return Result{Problem: &Problem{Code: "SERVER_URL", Message: "Use an HTTPS server URL, or HTTP on localhost for development.", Fields: map[string]string{"serverURL": "Enter a server URL without credentials, query, or fragment."}}}
@@ -84,6 +92,7 @@ func (a *App) establish(auth api.AuthResponse) Result {
 	}
 	if session.MustChangePassword {
 		// The server blocks every other endpoint until the password changes.
+		a.startSession()
 		a.token = auth.Token
 		a.expiresAt = session.ExpiresAt
 		return Result{Session: &session}
@@ -91,6 +100,7 @@ func (a *App) establish(auth api.AuthResponse) Result {
 	if _, err := a.client.Inbox(a.ctx, auth.Token); err != nil {
 		return safeFailure(err)
 	}
+	a.startSession()
 	a.token = auth.Token
 	a.expiresAt = session.ExpiresAt
 	return Result{Session: &session}
@@ -121,9 +131,21 @@ func (a *App) refresh() Result {
 	if !a.signedIn() {
 		return expired()
 	}
-	session, err := a.client.Session(a.ctx, a.token)
+	lease := a.session.Load()
+	if lease == nil {
+		return expired()
+	}
+	session, err := a.client.Session(lease.ctx, a.token)
+	stale := lease.ctx.Err() != nil || a.session.Load() != lease
 	if err != nil {
+		if stale {
+			return expired()
+		}
 		return a.protectedFailure(err)
+	}
+	if stale {
+		// Signing out happened while the response was in flight. Never surface it.
+		return expired()
 	}
 	if !validSession(session) {
 		a.clearSession()
@@ -133,7 +155,24 @@ func (a *App) refresh() Result {
 	return Result{Session: &session}
 }
 
+// startSession records the cancellable context used by automatic refreshes.
+func (a *App) startSession() {
+	a.cancelRefresh()
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.session.Store(&sessionLease{ctx: ctx, cancel: cancel})
+}
+
+// cancelRefresh stops an in-flight refresh without waiting for the bridge lock
+// it holds. Until a new session starts, later refreshes fail closed.
+func (a *App) cancelRefresh() {
+	if lease := a.session.Swap(nil); lease != nil {
+		lease.cancel()
+	}
+}
+
 func (a *App) Logout() Result {
+	// Cancel before locking: a refresh holds mu while waiting for the server.
+	a.cancelRefresh()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	token := a.token
@@ -160,7 +199,11 @@ func expired() Result {
 	return failure(api.CodeUnauthenticated, "Your session has expired or is no longer valid. Sign in again.")
 }
 
-func (a *App) clearSession() { a.token = ""; a.expiresAt = time.Time{} }
+func (a *App) clearSession() {
+	a.cancelRefresh()
+	a.token = ""
+	a.expiresAt = time.Time{}
+}
 
 func (a *App) protectedFailure(err error) Result {
 	result := safeFailure(err)
