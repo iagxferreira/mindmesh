@@ -10,7 +10,10 @@ import (
 	"mindmesh.local/shared/client"
 )
 
-const pollInterval = 10 * time.Second
+const (
+	pollInterval = 10 * time.Second
+	sendTimeout  = 5 * time.Second
+)
 
 // notifier shows one OS notification. main.go supplies the Wails runtime.
 type notifier func(id, title, body string) error
@@ -75,11 +78,36 @@ func (a *App) pollOnce(lease *sessionLease) {
 	a.mu.Unlock()
 
 	for key, title := range due {
-		if lease.ctx.Err() != nil || send(key, title, "Open Mindmesh to review it.") != nil {
-			a.mu.Lock()
-			delete(a.notified, key) // not shown, so try again later
-			a.mu.Unlock()
+		a.deliver(lease, send, key, title)
+	}
+}
+
+// deliver waits for one notification only as long as the timeout and the lease
+// allow. A send that hangs stays marked, so it is not started again; one that
+// fails, however late, is retried.
+func (a *App) deliver(lease *sessionLease, send notifier, key, title string) {
+	forget := func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		delete(a.notified, key) // not shown, so try again later
+	}
+	if lease.ctx.Err() != nil {
+		forget()
+		return
+	}
+	timeout := time.NewTimer(a.sendTimeout)
+	defer timeout.Stop()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if send(key, title, "Open Mindmesh to review it.") != nil {
+			forget()
 		}
+	}()
+	select {
+	case <-done:
+	case <-timeout.C:
+	case <-lease.ctx.Done():
 	}
 }
 

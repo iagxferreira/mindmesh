@@ -202,3 +202,36 @@ func TestSetNotifyWaitsForTheBridgeLock(t *testing.T) {
 		t.Fatal("not set")
 	}
 }
+
+func TestHungNotificationDoesNotStopPolling(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	calls := make(chan struct{}, 20)
+	a, p := signedInPoller(t, func(string, string, string) error { calls <- struct{}{}; <-release; return nil })
+	a.sendTimeout = 10 * time.Millisecond
+	a.Login(api.LoginRequest{})
+	waitFor(t, func() bool { return p.count() >= 6 })
+	if len(calls) != 1 {
+		t.Fatalf("started %d sends for one notification", len(calls))
+	}
+}
+
+func TestSignOutAbandonsAHungNotification(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	started := make(chan struct{})
+	a, _ := signedInPoller(t, nil)
+	a.sendTimeout = time.Hour
+	a.Login(api.LoginRequest{})
+	lease := a.session.Load()
+	a.setNotify(func(string, string, string) error { close(started); <-release; return nil })
+	done := make(chan struct{})
+	go func() { a.pollOnce(lease); close(done) }()
+	<-started
+	a.Logout()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("poll still waits for the notification")
+	}
+}
