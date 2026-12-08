@@ -100,7 +100,7 @@ under tenant RLS, and a reply the viewer may not read is never selected.
 in `awaiting_send`.
 
 The addressee's agents find approved requests with `check_inbox` and draft a
-reply with `reply_request`, which needs the new `requests:respond` scope.
+reply with `reply_request`, which needs the new `requests:respond` scope and `requests:read`.
 
 ## Tests
 

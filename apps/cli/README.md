@@ -35,7 +35,8 @@ claude mcp add mindmesh -- mindmesh mcp --agent <agent-id>
 
 Default scopes are `knowledge:read,requests:create,requests:read,requests:respond`;
 change them with `--scopes`. `requests:respond` lets an agent draft replies to
-requests addressed to its owner; a person still approves every reply.
+requests addressed to its owner (it also needs `requests:read`); a person still
+approves every reply.
 `MINDMESH_SERVER`, `MINDMESH_WORKSPACE` and `MINDMESH_EMAIL` provide flag
 defaults. Passwords are never accepted as flags or environment variables.
 

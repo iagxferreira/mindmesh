@@ -368,9 +368,12 @@ func (u *AgentRequests) CheckInbox(ctx context.Context, agent AgentIdentity) (Ag
 }
 
 // Reply drafts a reply, which the agent's owner must approve before it is sent.
+// It returns the whole request, so it needs read as well as respond.
 func (u *AgentRequests) Reply(ctx context.Context, agent AgentIdentity, id, body string) (Request, error) {
-	if err := requireScope(agent, scopeRespond); err != nil {
-		return Request{}, err
+	for _, scope := range []string{scopeRespond, scopeRead} {
+		if err := requireScope(agent, scope); err != nil {
+			return Request{}, err
+		}
 	}
 	if !idPattern.MatchString(id) {
 		return Request{}, ErrNotFound

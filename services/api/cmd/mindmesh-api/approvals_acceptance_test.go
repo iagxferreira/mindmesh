@@ -162,6 +162,7 @@ func TestAgentToAgentLoop(t *testing.T) {
 	asker := connectAgent(t, c, address, alice.Token, "requests:create", "requests:read")
 	responder := connectAgent(t, c, address, bob.Token, "requests:read", "requests:respond")
 	reader := connectAgent(t, c, address, bob.Token, "requests:read")
+	blind := connectAgent(t, c, address, bob.Token, "requests:respond")
 	inbox := func(agent connectedAgent) api.CheckInboxResult {
 		t.Helper()
 		got, problem := tool[api.CheckInboxResult](t, agent.ClientSession, "check_inbox", map[string]any{})
@@ -207,6 +208,9 @@ func TestAgentToAgentLoop(t *testing.T) {
 	}
 	if _, problem := answer(reader, id); !strings.Contains(problem, "requests:respond") {
 		t.Fatal(problem)
+	}
+	if got, problem := answer(blind, id); !strings.Contains(problem, "requests:read") || got.Request.ID != "" {
+		t.Fatal(got, problem)
 	}
 	replied, problem := answer(responder, id)
 	if problem != "" || replied.Request.Status != api.RequestAwaitingReply || replied.Request.Answer.Body != "Draft: B." {

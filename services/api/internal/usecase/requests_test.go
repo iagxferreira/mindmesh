@@ -164,7 +164,7 @@ func TestInvisibleTextIsRejectedOnEveryInput(t *testing.T) {
 	now := func() time.Time { return fixed }
 	respond := &RespondToRequest{Sessions: sessionAs(RoleMember, false), Requests: store, Now: now}
 	requests := &AgentRequests{Requests: store, Now: now}
-	agent := AgentIdentity{Scopes: []string{scopeAsk, scopeRespond}}
+	agent := AgentIdentity{Scopes: []string{scopeAsk, scopeRead, scopeRespond}}
 	inputs := map[string]func(string) (string, error){
 		"answer":  func(s string) (string, error) { _, err := respond.Answer(ctx, "ok", agentID, s); return "body", err },
 		"decline": func(s string) (string, error) { _, err := respond.Decline(ctx, "ok", agentID, s); return "reason", err },
@@ -219,8 +219,10 @@ func TestAgentRequests(t *testing.T) {
 	_, inboxErr := requests.CheckInbox(ctx, none)
 	// Reading and creating do not allow replying.
 	_, replyErr := requests.Reply(ctx, AgentIdentity{Scopes: []string{scopeAsk, scopeRead}}, agentID, "b")
+	// Replying returns the request, so responding alone is not enough.
+	_, blindErr := requests.Reply(ctx, AgentIdentity{Scopes: []string{scopeRespond}}, agentID, "b")
 	for err, want := range map[error]string{
-		teammatesErr: "requests:create", askErr: "requests:create", getErr: "requests:read",
+		blindErr: "requests:read", teammatesErr: "requests:create", askErr: "requests:create", getErr: "requests:read",
 		inboxErr: "requests:read", replyErr: "requests:respond",
 	} {
 		if !errors.As(err, &scope) || scope.Scope != want {
@@ -268,7 +270,7 @@ func TestAgentRequests(t *testing.T) {
 	if _, err := requests.CheckInbox(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
-	responder := AgentIdentity{Scopes: []string{scopeRespond}}
+	responder := AgentIdentity{Scopes: []string{scopeRead, scopeRespond}}
 	if _, err := requests.Reply(ctx, responder, agentID, "  yes\n"); err != nil || store.replied != "yes" {
 		t.Fatal(err, store.replied)
 	}

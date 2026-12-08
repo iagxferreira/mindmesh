@@ -100,3 +100,5 @@ notifies once per request and state that waits on the user. Agents call
 - Titles, bodies, replies and reasons reject Unicode tag characters
   (U+E0000–U+E007F), bidirectional embedding, override and isolate controls
   (U+202A–U+202E, U+2066–U+2069) and zero-width space (U+200B).
+- `reply_request` returns the request, so it needs `requests:read` as well as
+  `requests:respond`.
