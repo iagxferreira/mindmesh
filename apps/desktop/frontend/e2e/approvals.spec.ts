@@ -133,3 +133,59 @@ for (const [name, shot] of [
     await expect(page).toHaveScreenshot(shot);
   });
 }
+
+// Delivers a server-side change through the next inbox refresh.
+async function change(page: Page, id: string, update: object) {
+  await page.evaluate(
+    ([id, update]) => {
+      window.__fixture!.patch = { [id as string]: update as object };
+    },
+    [id, update],
+  );
+  await button(page, "Refresh inbox").click();
+}
+const unsentText = (page: Page) => page.getByLabel("Your unsent text");
+
+test("discarding a stale reply edit removes it", async ({ page }) => {
+  await open(page);
+  await item(page, "retries tuned").click();
+  await page.getByLabel("Draft reply").fill("My edit.");
+  await change(page, "3", { status: "awaiting_acceptance" });
+  await expect(unsentText(page)).toHaveValue("My edit.");
+  await button(page, "Discard").click();
+  await expect(unsentText(page)).toHaveCount(0);
+});
+
+test("discarding other text keeps the live reply edit", async ({ page }) => {
+  await open(page);
+  await tab(page, "Waiting").click();
+  await item(page, "what is the timeout").click();
+  await page.getByLabel("Your answer").fill("Typed before the draft.");
+  await change(page, "7", { status: "awaiting_reply" });
+  await page.getByLabel("Draft reply").fill("Live edit.");
+  await button(page, "Discard").click();
+  await expect(unsentText(page)).toHaveCount(0);
+  await expect(page.getByLabel("Draft reply")).toHaveValue("Live edit.");
+});
+
+test("declining a reply drops the edit", async ({ page }) => {
+  await open(page);
+  await item(page, "retries tuned").click();
+  await page.getByLabel("Draft reply").fill("My edit.");
+  await button(page, "Decline…").click();
+  await page.getByLabel("Reason for declining").fill("No.");
+  await button(page, "Send decline").click();
+  await expect(page.getByText("Declined by Alex Example")).toBeVisible();
+  await expect(unsentText(page)).toHaveCount(0);
+});
+
+test("answering drops an earlier reply edit", async ({ page }) => {
+  await open(page);
+  await item(page, "retries tuned").click();
+  await page.getByLabel("Draft reply").fill("My edit.");
+  await change(page, "3", { status: "open", answer: null });
+  await page.getByLabel("Your answer").fill("Final.");
+  await button(page, "Send answer").click();
+  await expect(page.getByText("Answered by Alex Example")).toBeVisible();
+  await expect(unsentText(page)).toHaveCount(0);
+});

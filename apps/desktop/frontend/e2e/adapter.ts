@@ -19,6 +19,8 @@ declare global {
       incoming?: boolean;
       agents?: boolean;
       approvals?: unknown[];
+      // Applied once by the next Inbox call, keyed by the id's last digit.
+      patch?: Record<string, Partial<FastRequest>>;
       inboxCalls?: number;
     };
   }
@@ -339,6 +341,11 @@ if (!window.__fixture?.missing) {
             createdAt: "2026-12-07T12:00:00Z",
           }),
         );
+      for (const [n, update] of Object.entries(f?.patch ?? {})) {
+        const index = store().findIndex((r) => r.id.endsWith(n));
+        store()[index] = { ...store()[index], ...update };
+      }
+      if (f) delete f.patch;
       return { session: current(), requests: [...store()] };
     },
     Join: authenticate,

@@ -10,7 +10,13 @@ export type Draft = {
 };
 export type View = { tab: Tab; selected?: FastRequest };
 
-const emptyDraft: Draft = { answer: "", reason: "", declining: false };
+// Merged over a draft to clear it, so every field must be listed.
+const emptyDraft: Draft = {
+  answer: "",
+  reason: "",
+  declining: false,
+  reply: undefined,
+};
 const limit = 8000;
 
 const isDeferred = (r: FastRequest) =>
@@ -304,11 +310,15 @@ function Detail({
         ? ""
         : draft.answer;
   // Text typed for a step that has since gone is kept for copying.
-  const unsent =
-    (!open && draft.answer) ||
-    (!mine && draft.reason) ||
-    (r.status !== "awaiting_reply" && draft.reply) ||
-    "";
+  // Discard clears only the text shown, never a reply still being edited.
+  const [unsent, discard]: [string, Partial<Draft>] =
+    !open && draft.answer
+      ? [draft.answer, { answer: "" }]
+      : !mine && draft.reason
+        ? [draft.reason, { reason: "", declining: false }]
+        : r.status !== "awaiting_reply" && draft.reply
+          ? [draft.reply, { reply: undefined }]
+          : ["", {}];
   const tooLong = [...text.trim()].length > limit;
 
   async function run(
@@ -379,7 +389,7 @@ function Detail({
           <small>It was not sent. Copy anything you want to keep.</small>
           <button
             className="secondary"
-            onClick={() => setDraft({ ...emptyDraft })}
+            onClick={() => setDraft(discard)}
           >
             Discard
           </button>
@@ -405,11 +415,7 @@ function Detail({
           onSubmit={(e) => {
             e.preventDefault();
             void (draft.declining
-              ? run((api) => api.Decline(r.id, text), {
-                  reason: "",
-                  answer: "",
-                  declining: false,
-                })
+              ? run((api) => api.Decline(r.id, text), { ...emptyDraft })
               : step
                 ? // The status and text sent are the ones on screen.
                   run(
