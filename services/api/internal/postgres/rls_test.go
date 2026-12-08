@@ -444,6 +444,11 @@ func TestBootstrapPrivileges(t *testing.T) {
 		AND proowner = 'mindmesh_password'::regrole`) != 1 {
 		t.Fatal("verified issuance has an unexpected owner")
 	}
+	if count(t, admin, `SELECT count(*) FROM pg_proc
+		WHERE oid = 'auth.accept_invitation(text,bytea,text,text,bytea,timestamptz)'::regprocedure
+		AND proowner = 'mindmesh_join'::regrole`) != 1 {
+		t.Fatal("invitation acceptance has an unexpected owner")
+	}
 	if count(t, admin, `SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner
 		WHERE r.rolname LIKE 'mindmesh\_%'`) != 0 {
 		t.Fatal("a runtime or function role owns relations")

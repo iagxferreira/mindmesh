@@ -76,6 +76,10 @@ even when self-service registration is disabled. Join shares the registration
 rate setting and password changes the login rate setting, each with its own
 per-address window.
 
+Run `migrate` for `0005_verified_session.sql` and `0006_invitation_lock.sql`
+before starting this version: login depends on the former, and readiness fails
+until both are applied.
+
 ## Fast Track
 
 Run `migrate` for `0004_requests.sql`. People list, answer, decline, and defer
