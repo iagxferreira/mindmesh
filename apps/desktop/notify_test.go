@@ -242,3 +242,17 @@ func TestQueuedNoticeIsDroppedWhenItsSessionEnds(t *testing.T) {
 		})
 	}
 }
+
+func TestSetNotifyAfterSignInStillNotifies(t *testing.T) {
+	a, _ := signedInPoller(t, nil)
+	if problem := a.Login(api.LoginRequest{}).Problem; problem != nil {
+		t.Fatal(problem)
+	}
+	sent := make(chan struct{}, 20)
+	a.setNotify(func(string, string, string) error { sent <- struct{}{}; return nil })
+	select {
+	case <-sent:
+	case <-time.After(5 * time.Second):
+		t.Fatal("never notified")
+	}
+}

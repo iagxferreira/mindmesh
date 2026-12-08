@@ -30,7 +30,7 @@ type App struct {
 	session   atomic.Pointer[sessionLease]
 
 	userID    string
-	notify    notifier // nil disables background polling
+	notify    notifier // nil until the OS notification service is set up
 	pollEvery time.Duration
 	notified  map[string]bool // user/request/status, kept until the app exits
 	queue     []queuedNotice
@@ -172,9 +172,7 @@ func (a *App) startSession(userID string) {
 	lease := &sessionLease{ctx: ctx, cancel: cancel}
 	a.userID = userID
 	a.session.Store(lease)
-	if a.notify != nil {
-		go a.poll(lease, a.pollEvery)
-	}
+	go a.poll(lease, a.pollEvery)
 }
 
 // cancelRefresh stops an in-flight refresh without waiting for the bridge lock

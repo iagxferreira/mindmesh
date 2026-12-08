@@ -21,7 +21,7 @@ type queuedNotice struct {
 	key, title string
 }
 
-// setNotify enables polling for sessions started afterwards.
+// setNotify enables notifications, including for a session already signed in.
 func (a *App) setNotify(send notifier) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
