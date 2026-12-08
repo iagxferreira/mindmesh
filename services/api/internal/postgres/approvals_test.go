@@ -227,8 +227,18 @@ func TestDeclineVisibility(t *testing.T) {
 			if got := look(t, store, a.addressee, id); got != want {
 				t.Error("addressee", got)
 			}
-			if got := agentLook(t, store, a.agent, id); got != shown {
+			// The requesting agent reads the reason only when its own owner declined.
+			mine := view{true, ""}
+			if c.by.UserID == a.owner.UserID {
+				mine = shown
+			}
+			if got := agentLook(t, store, a.agent, id); got != mine {
 				t.Error("requesting agent", got)
+			}
+			replies := checkInbox(t, store, a.agent).Replies
+			index := slices.Index(ids(replies), id)
+			if index < 0 || replies[index].Status != declined || body(replies[index]) != mine.reply {
+				t.Error("requesting agent's inbox", index, replies)
 			}
 			for _, stranger := range []usecase.Viewer{a.peer, b.owner} {
 				if got := look(t, store, stranger, id); got != (view{}) {
@@ -236,6 +246,20 @@ func TestDeclineVisibility(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPersonDeclineReasonReachesTheAgent(t *testing.T) {
+	db := pgtest.New(t)
+	store := openStore(t, db.RuntimeURL)
+	a := newTeam(t, store, "alpha")
+	id := ask(t, store, a.agent, "person", "m0@example.com").ID
+	if _, err := store.DeclineRequest(ctx, later(a.addressee), id, "busy"); err != nil {
+		t.Fatal(err)
+	}
+	replies := checkInbox(t, store, a.agent).Replies
+	if agentLook(t, store, a.agent, id) != (view{true, "busy"}) || len(replies) != 1 || body(replies[0]) != "busy" {
+		t.Fatal(replies)
 	}
 }
 

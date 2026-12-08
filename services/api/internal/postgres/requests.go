@@ -47,8 +47,10 @@ var (
 		OR (r.addressee_id = $2::uuid AND (r.kind = 'person' OR ` + approved(usecase.RequestAwaitingSend) + `)))`
 	personReply = `r.kind = 'person' OR r.status IN ('declined', 'awaiting_acceptance', 'answered')
 		OR (r.status = 'awaiting_reply' AND r.addressee_id = $2::uuid)`
-	// The requesting agent never reads a reply its owner has not accepted.
-	requesterAgentReply = `r.status = 'declined' OR (r.status = 'answered'
+	// The requesting agent never reads a reply its owner has not accepted, nor a
+	// decline reason its owner did not write for an agent request.
+	requesterAgentReply = `(r.status = 'declined' AND (r.kind = 'person' OR r.responder_id = r.owner_id))
+		OR (r.status = 'answered'
 		AND (r.kind = 'person' OR ` + approved(usecase.RequestAwaitingAcceptance) + `))`
 	// The addressee's agents ($4 owner, $5 agent) see an agent request only once
 	// receipt is approved, and of the replies only their own pending draft.
