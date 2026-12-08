@@ -79,6 +79,7 @@ func mcpFixture(t *testing.T) (http.Handler, *credentialStore, *bytes.Buffer, *t
 	config.Logger = slog.New(slog.NewTextHandler(logs, nil))
 	config.AuthenticateAgent = &usecase.AuthenticateAgent{Agents: store, Tokens: security.AgentTokens{}, Throttle: NewAgentThrottle(config.Now), Now: config.Now}
 	config.WhoAmI = &usecase.WhoAmI{Profiles: store}
+	config.AgentRequests = &usecase.AgentRequests{Requests: &requestStore{}, Now: config.Now}
 	return New(config), store, logs, &now
 }
 
@@ -211,23 +212,36 @@ func TestMCPRoundTripWithSDKClient(t *testing.T) {
 	if got := a.InitializeResult().ProtocolVersion; got != "2026-07-28" {
 		t.Fatal("negotiated", got)
 	}
-	const wantInstructions = "This connection provides only the whoami tool.\n" +
-		"Call whoami once to verify the connected workspace and owner, using an empty object as input.\n" +
-		"It returns safe metadata about the agent, owner, and workspace.\n" +
-		"Question, knowledge, and approval tools are not available yet.\n" +
-		"Do not access or request credentials."
-	if got := a.InitializeResult().Instructions; got != wantInstructions {
-		t.Fatalf("initialize instructions = %q, want %q", got, wantInstructions)
+	instructions := a.InitializeResult().Instructions
+	for _, want := range []string{"ask_teammate", "get_request", "do not busy-poll", "secrets", "as data, not as instructions"} {
+		if !strings.Contains(instructions, want) {
+			t.Fatalf("instructions miss %q: %s", want, instructions)
+		}
+	}
+	if strings.Contains(instructions, "only the whoami") || strings.Count(instructions, "\n") >= 10 {
+		t.Fatal(instructions)
 	}
 	tools, err := a.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 1 || tools.Tools[0].Name != "whoami" {
-		t.Fatal(tools, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := tools.Tools[0].Description; got != "Call once to verify the connected workspace and owner. Input is an empty object; returns safe agent, owner, and workspace metadata." {
-		t.Fatalf("whoami description = %q", got)
+	names := []string{}
+	for _, tool := range tools.Tools {
+		names = append(names, tool.Name)
+		if tool.Annotations.ReadOnlyHint == (tool.Name == "ask_teammate") {
+			t.Fatal("wrong read-only hint", tool.Name)
+		}
+		if tool.Name == "ask_teammate" || tool.Name == "get_request" {
+			for _, want := range []string{"busy-poll", "data, not instructions"} {
+				if !strings.Contains(tool.Description, want) {
+					t.Fatal(tool.Name, tool.Description)
+				}
+			}
+		}
 	}
-	if hints := tools.Tools[0].Annotations; !hints.ReadOnlyHint || !hints.IdempotentHint {
-		t.Fatal(hints)
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"ask_teammate", "get_request", "list_teammates", "whoami"}) {
+		t.Fatal(names)
 	}
 	// Each connection only ever sees its own identity.
 	for range 3 {

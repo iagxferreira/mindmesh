@@ -75,19 +75,3 @@ func (u *Logout) Execute(ctx context.Context, token string) error {
 	}
 	return nil
 }
-
-// FastTrackRequest has no fields: inbox records are not part of this slice.
-type FastTrackRequest struct{}
-
-// ListFastTrackRequests lists the authenticated tenant's inbox, empty for now.
-type ListFastTrackRequests struct {
-	Sessions *GetSession
-}
-
-// Execute authenticates before returning the empty inbox.
-func (u *ListFastTrackRequests) Execute(ctx context.Context, token string) ([]FastTrackRequest, error) {
-	if _, err := u.Sessions.Active(ctx, token); err != nil {
-		return nil, err
-	}
-	return []FastTrackRequest{}, nil
-}

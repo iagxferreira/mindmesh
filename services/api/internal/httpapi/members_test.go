@@ -54,7 +54,9 @@ func workspaceConfig(t *testing.T, store *workspace) Config {
 	config := agentConfig(t, &agentStore{})
 	config.LoginLimit = 100
 	config.Session = &usecase.GetSession{Sessions: store, Tokens: security.Tokens{}, Now: clock}
-	config.Inbox = &usecase.ListFastTrackRequests{Sessions: config.Session}
+	requests := &requestStore{}
+	config.Inbox = &usecase.ListFastTrackRequests{Sessions: config.Session, Requests: requests, Now: clock}
+	config.Respond = &usecase.RespondToRequest{Sessions: config.Session, Requests: requests, Now: clock}
 	config.Agents.Create.Sessions, config.Agents.List.Sessions = config.Session, config.Session
 	config.Agents.Rotate.Sessions, config.Agents.Revoke.Sessions = config.Session, config.Session
 	config.Members = &usecase.Members{Sessions: config.Session, Store: store, Passwords: fakeCrypto{}, Codes: security.InviteCodes{}, Now: clock}
@@ -69,7 +71,10 @@ var gatedRoutes = [][2]string{
 	{"GET", "/v1/invitations"}, {"POST", "/v1/invitations"}, {"DELETE", "/v1/invitations/" + agentID},
 	{"GET", "/v1/agents"}, {"POST", "/v1/agents"},
 	{"POST", "/v1/agents/" + agentID + "/credential"}, {"DELETE", "/v1/agents/" + agentID},
-	{"GET", "/v1/fast-track/requests"},
+	{"GET", "/v1/fast-track/requests"}, {"GET", "/v1/fast-track/requests/" + agentID},
+	{"POST", "/v1/fast-track/requests/" + agentID + "/answer"},
+	{"POST", "/v1/fast-track/requests/" + agentID + "/decline"},
+	{"POST", "/v1/fast-track/requests/" + agentID + "/defer"},
 }
 
 func TestPasswordChangeGateAndRoles(t *testing.T) {

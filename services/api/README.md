@@ -55,7 +55,8 @@ Contract: `docs/contracts/agents-mcp-v1.md`. No new environment variables; run
   At most 20 unrevoked agents per user, expired ones included; revoke to free a
   slot. Tokens last 90 days and are returned only by create and rotate.
 - `POST /mcp` (agent token): stateless Streamable HTTP, protocol 2026-07-28 or
-  2025-11-25, one tool `whoami`. 1 MiB bodies; 120 requests per minute per
+  2025-11-25, tools `whoami`, `list_teammates`, `ask_teammate`,
+  `get_request`. 1 MiB bodies; 120 requests per minute per
   agent, process-local. A peer address with 300 failed authentications in a
   minute gets 429 before any lookup; agents behind one proxy or NAT share that
   budget. Logging out does not disconnect agents; revoke them.
@@ -74,6 +75,13 @@ temporary password or issue single-use invite codes (7 days). Invitations work
 even when self-service registration is disabled. Join shares the registration
 rate setting and password changes the login rate setting, each with its own
 per-address window.
+
+## Fast Track
+
+Run `migrate` for `0004_requests.sql`. People list, answer, decline, and defer
+requests under `/v1/fast-track/requests`; agents ask through MCP, at most 20 open
+requests each. Request and answer text is never logged. Revoking an agent keeps
+its requests.
 
 ## Tests
 

@@ -27,9 +27,11 @@ type Config struct {
 	Members  *usecase.Members
 	Join     *usecase.Join
 	Password *usecase.ChangePassword
-	// AuthenticateAgent and WhoAmI serve /mcp.
+	Respond  *usecase.RespondToRequest
+	// The remaining use cases serve /mcp.
 	AuthenticateAgent *usecase.AuthenticateAgent
 	WhoAmI            *usecase.WhoAmI
+	AgentRequests     *usecase.AgentRequests
 	Ready             func(context.Context) error
 	// Limits are attempts per client address per minute.
 	RegisterLimit int
@@ -69,6 +71,10 @@ func New(config Config) http.Handler {
 		mux.HandleFunc(pattern, handler)
 	}
 	private("GET /v1/fast-track/requests", forMembers, s.inbox)
+	private("GET /v1/fast-track/requests/{id}", forMembers, s.request)
+	private("POST /v1/fast-track/requests/{id}/answer", forMembers, s.answerRequest)
+	private("POST /v1/fast-track/requests/{id}/decline", forMembers, s.declineRequest)
+	private("POST /v1/fast-track/requests/{id}/defer", forMembers, s.deferRequest)
 	private("GET /v1/members", forMembers, s.listMembers)
 	private("POST /v1/members", forAdmins, s.createMember)
 	private("GET /v1/invitations", forAdmins, s.listInvitations)
@@ -212,20 +218,6 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *server) inbox(w http.ResponseWriter, r *http.Request) {
-	token, ok := protected(w, r)
-	if !ok {
-		return
-	}
-	items, err := s.Inbox.Execute(r.Context(), token)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	// The use case cannot yet return records; the wire list is always [].
-	writeJSON(w, http.StatusOK, api.InboxResponse{Items: make([]api.Request, len(items))})
-}
-
 // protected requires an empty body and returns the bearer token.
 func protected(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if !emptyBody(w, r) {
@@ -280,6 +272,8 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusConflict, api.CodeEmailTaken, "That email already belongs to a member.", nil)
 	case errors.Is(err, usecase.ErrInvalidInvitation):
 		writeError(w, http.StatusUnauthorized, api.CodeInvalidInvitation, "This invitation is not valid.", nil)
+	case errors.Is(err, usecase.ErrRequestNotOpen):
+		writeError(w, http.StatusConflict, api.CodeRequestNotOpen, "This request is no longer open.", nil)
 	default:
 		s.Logger.Error("request failed", "route", r.Pattern, "error", err)
 		writeError(w, http.StatusInternalServerError, api.CodeInternalError, "Something went wrong. Try again.", nil)
