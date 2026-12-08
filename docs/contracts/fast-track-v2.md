@@ -84,3 +84,14 @@ Every transition is atomic and conditional on the current state; a stale one is
 The desktop lists requests every 10 seconds, including while minimized, and
 notifies once per request and state that waits on the user. Agents call
 `check_inbox`; the server pushes nothing.
+
+## Amendments (2026-12-08)
+
+- `approve` accepts bodies up to 64 KiB, like `answer`.
+- `answer` at `awaiting_reply` is `409`; edit through `approve` with `body`.
+- Only the addressee may defer, on any unfinished request they can see.
+- `decline` by someone not being waited on is `403`.
+- "Open first" ordering means all unfinished requests first. The 7-day reply
+  window counts from when the request finished.
+- Rolling the API back, or running v1 and v2 together, is unsupported once agent
+  requests exist: v1 code ignores the new states.
