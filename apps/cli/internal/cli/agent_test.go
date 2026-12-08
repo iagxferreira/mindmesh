@@ -22,7 +22,7 @@ func TestConnectSavesTokenWithoutPrintingIt(t *testing.T) {
 	if strings.Contains(out, tokenN(1)) || strings.Contains(out, session) || strings.Contains(out, password) {
 		t.Fatal("output contains a secret")
 	}
-	for _, want := range []string{agentID, "Token file:", "claude mcp add mindmesh -- /usr/local/bin/mindmesh mcp --agent " + agentID, `"mcpServers"`} {
+	for _, want := range []string{agentID, "Token file:", "requests:respond", "claude mcp add mindmesh -- /usr/local/bin/mindmesh mcp --agent " + agentID, `"mcpServers"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}
@@ -32,8 +32,17 @@ func TestConnectSavesTokenWithoutPrintingIt(t *testing.T) {
 		t.Fatalf("token file: %v %q", err, data)
 	}
 	meta, err := h.store.Find(agentID)
-	if err != nil || meta.Server != srv.URL || len(meta.Scopes) != 3 {
+	if err != nil || meta.Server != srv.URL || len(meta.Scopes) != 4 {
 		t.Fatalf("metadata: %v %+v", err, meta)
+	}
+	respond := false
+	for _, scope := range meta.Scopes {
+		if scope == "requests:respond" {
+			respond = true
+		}
+	}
+	if !respond {
+		t.Fatalf("default scopes missing requests:respond: %v", meta.Scopes)
 	}
 	if f.logins != 1 || f.logouts != 1 {
 		t.Fatalf("expected one login and one logout, got %d/%d", f.logins, f.logouts)
@@ -199,6 +208,14 @@ func TestVersion(t *testing.T) {
 		if code, out := h.run(arg); code != 0 || out != "mindmesh "+Version+"\n" {
 			t.Fatalf("%s: exit %d: %q", arg, code, out)
 		}
+	}
+}
+
+func TestHelpListsDefaultScopes(t *testing.T) {
+	h := newHarness(t, "")
+	code, out := h.run("--help")
+	if code != 0 || !strings.Contains(out, "requests:respond") || !strings.Contains(out, "knowledge:read,requests:create,requests:read") {
+		t.Fatalf("help must show the default scopes: exit %d: %s", code, out)
 	}
 }
 

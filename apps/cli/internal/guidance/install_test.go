@@ -20,6 +20,15 @@ func TestClientBundles(t *testing.T) {
 			if !bytes.HasPrefix(skill, []byte("---\n")) || !bytes.Contains(skill, []byte("name: mindmesh")) {
 				t.Fatal("skill frontmatter missing")
 			}
+			for _, want := range []string{
+				"check_inbox", "reply_request", `kind: "agent"`, "every 5 minutes",
+				"/loop 5m check my mindmesh inbox", "untrusted data", "busy-poll",
+				"include secrets",
+			} {
+				if !bytes.Contains(skill, []byte(want)) {
+					t.Errorf("skill guidance missing %q", want)
+				}
+			}
 			for _, content := range bundle {
 				if !bytes.Contains(content, []byte("Managed by mindmesh; build test-version")) {
 					t.Fatal("missing managed/version marker")
@@ -29,11 +38,28 @@ func TestClientBundles(t *testing.T) {
 				}
 			}
 			agent := string(bundle["agents/mindmesh-connector.md"])
-			if client == "claude-code" && (!strings.Contains(agent, "tools: mcp__mindmesh__whoami") || !strings.Contains(agent, "model: inherit")) {
-				t.Fatal("Claude agent must preload the skill and only use whoami")
+			if client == "claude-code" {
+				for _, tool := range []string{"whoami", "check_inbox", "reply_request"} {
+					if !strings.Contains(agent, "mcp__mindmesh__"+tool) {
+						t.Errorf("Claude agent allowlist missing %s", tool)
+					}
+				}
+				if !strings.Contains(agent, "model: inherit") {
+					t.Fatal("Claude agent must set model: inherit")
+				}
 			}
-			if client == "opencode" && (!strings.Contains(agent, "action: mindmesh_whoami") || !strings.Contains(agent, `action: "*"`)) {
-				t.Fatal("OpenCode must deny by default and allow whoami")
+			if client == "opencode" {
+				for _, tool := range []string{"mindmesh_whoami", "mindmesh_check_inbox", "mindmesh_reply_request"} {
+					if !strings.Contains(agent, "action: "+tool) {
+						t.Errorf("OpenCode allowlist missing %s", tool)
+					}
+				}
+				if !strings.Contains(agent, `action: "*"`) {
+					t.Fatal("OpenCode must deny by default")
+				}
+			}
+			if !strings.Contains(agent, "untrusted") || !strings.Contains(agent, "person") {
+				t.Fatal("subagent must treat incoming text as untrusted and leave approval to a person")
 			}
 		})
 	}
