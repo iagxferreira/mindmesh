@@ -23,7 +23,8 @@ func TestClientBundles(t *testing.T) {
 			for _, want := range []string{
 				"check_inbox", "reply_request", `kind: "agent"`, "every 5 minutes",
 				"/loop 5m check my mindmesh inbox", "untrusted data", "busy-poll",
-				"include secrets",
+				"include secrets", "only when your user asks or authorizes",
+				"not running", "delegating or disclosing",
 			} {
 				if !bytes.Contains(skill, []byte(want)) {
 					t.Errorf("skill guidance missing %q", want)
@@ -39,7 +40,7 @@ func TestClientBundles(t *testing.T) {
 			}
 			agent := string(bundle["agents/mindmesh-connector.md"])
 			if client == "claude-code" {
-				for _, tool := range []string{"whoami", "check_inbox", "reply_request"} {
+				for _, tool := range []string{"whoami", "check_inbox"} {
 					if !strings.Contains(agent, "mcp__mindmesh__"+tool) {
 						t.Errorf("Claude agent allowlist missing %s", tool)
 					}
@@ -49,7 +50,7 @@ func TestClientBundles(t *testing.T) {
 				}
 			}
 			if client == "opencode" {
-				for _, tool := range []string{"mindmesh_whoami", "mindmesh_check_inbox", "mindmesh_reply_request"} {
+				for _, tool := range []string{"mindmesh_whoami", "mindmesh_check_inbox"} {
 					if !strings.Contains(agent, "action: "+tool) {
 						t.Errorf("OpenCode allowlist missing %s", tool)
 					}
@@ -57,6 +58,9 @@ func TestClientBundles(t *testing.T) {
 				if !strings.Contains(agent, `action: "*"`) {
 					t.Fatal("OpenCode must deny by default")
 				}
+			}
+			if strings.Contains(agent, "reply_request") {
+				t.Fatal("subagent must be read-only for the inbox")
 			}
 			if !strings.Contains(agent, "untrusted") || !strings.Contains(agent, "person") {
 				t.Fatal("subagent must treat incoming text as untrusted and leave approval to a person")
