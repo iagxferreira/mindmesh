@@ -241,11 +241,17 @@ func (u *RespondToRequest) Defer(ctx context.Context, token, id string, until *t
 func (v validator) text(field, value string, limit int) string {
 	trimmed := strings.TrimSpace(value)
 	length := utf8.RuneCountInString(trimmed)
-	control := func(r rune) bool { return r != '\n' && r != '\t' && unicode.IsControl(r) }
-	if !utf8.ValidString(trimmed) || length < 1 || length > limit || strings.ContainsFunc(trimmed, control) {
-		v[field] = fmt.Sprintf("Use 1–%d characters without control characters.", limit)
+	forbidden := func(r rune) bool { return r != '\n' && r != '\t' && unicode.IsControl(r) || invisible(r) }
+	if !utf8.ValidString(trimmed) || length < 1 || length > limit || strings.ContainsFunc(trimmed, forbidden) {
+		v[field] = fmt.Sprintf("Use 1–%d characters without control or invisible formatting characters.", limit)
 	}
 	return trimmed
+}
+
+// invisible reports characters that can hide or reorder text from the person
+// approving it: tag characters, bidirectional controls and zero-width space.
+func invisible(r rune) bool {
+	return r >= 0xE0000 && r <= 0xE007F || r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069 || r == 0x200B
 }
 
 // Teammate is a member an agent can ask.

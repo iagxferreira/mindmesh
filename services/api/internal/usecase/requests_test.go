@@ -158,6 +158,55 @@ func TestApprove(t *testing.T) {
 	}
 }
 
+func TestInvisibleTextIsRejectedOnEveryInput(t *testing.T) {
+	ctx := context.Background()
+	store := &fakeRequests{}
+	now := func() time.Time { return fixed }
+	respond := &RespondToRequest{Sessions: sessionAs(RoleMember, false), Requests: store, Now: now}
+	requests := &AgentRequests{Requests: store, Now: now}
+	agent := AgentIdentity{Scopes: []string{scopeAsk, scopeRespond}}
+	inputs := map[string]func(string) (string, error){
+		"answer":  func(s string) (string, error) { _, err := respond.Answer(ctx, "ok", agentID, s); return "body", err },
+		"decline": func(s string) (string, error) { _, err := respond.Decline(ctx, "ok", agentID, s); return "reason", err },
+		"approve": func(s string) (string, error) {
+			_, err := respond.Approve(ctx, "ok", agentID, RequestAwaitingReply, &s)
+			return "body", err
+		},
+		"reply": func(s string) (string, error) { _, err := requests.Reply(ctx, agent, agentID, s); return "body", err },
+	}
+	for _, kind := range []string{KindPerson, KindAgent} {
+		inputs[kind+" title"] = func(s string) (string, error) {
+			_, err := requests.Ask(ctx, agent, Question{Title: s, Body: "b", To: "m@example.com", Kind: kind})
+			return "title", err
+		}
+		inputs[kind+" body"] = func(s string) (string, error) {
+			_, err := requests.Ask(ctx, agent, Question{Title: "t", Body: s, To: "m@example.com", Kind: kind})
+			return "body", err
+		}
+	}
+	for name, input := range inputs {
+		for _, r := range []rune{0xE0000, 0xE0041, 0xE007F, 0x202A, 0x202E, 0x2066, 0x2069, 0x200B} {
+			// Inside the text and at its edge, where trimming must not hide it.
+			for _, text := range []string{"a" + string(r) + "b", string(r) + "a"} {
+				var invalid *ValidationError
+				if field, err := input(text); !errors.As(err, &invalid) || invalid.Fields[field] == "" {
+					t.Fatalf("%s accepted %U: %v", name, r, err)
+				}
+			}
+		}
+	}
+	if store.calls != 0 || store.closed != [2]string{} || store.replied != "" {
+		t.Fatal("rejected text reached storage")
+	}
+	// Neighbouring code points and joiners used by emoji and scripts stay allowed.
+	allowed := "a\u200c\u200d\u200e\u200f\u2029\u202f\u2065\u206a\U000E0080👩\u200d💻"
+	for name, input := range inputs {
+		if _, err := input(allowed); err != nil {
+			t.Fatal(name, err)
+		}
+	}
+}
+
 func TestAgentRequests(t *testing.T) {
 	ctx := context.Background()
 	store := &fakeRequests{}
