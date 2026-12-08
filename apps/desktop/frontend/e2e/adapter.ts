@@ -40,6 +40,7 @@ export const session: Session = {
 export const inviteCode = "mmi_TEST0nly0invite0code0000000000000000000000";
 const request = (n: number, extra: Partial<FastRequest>): FastRequest => ({
   id: `aaaaaaaa-0000-4000-8000-00000000000${n}`,
+  kind: "person",
   status: "open",
   title: "",
   body: "",

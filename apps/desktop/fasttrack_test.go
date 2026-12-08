@@ -22,7 +22,7 @@ type fakeRequests struct {
 func newFakeRequests() *fakeRequests {
 	s := fixtureSession()
 	return &fakeRequests{fakeMembers: fakeMembers{role: api.RoleMember}, item: api.Request{
-		ID: requestID, Status: api.RequestOpen, Title: "Reuse the policy?", Body: "<b>plain</b>", CreatedAt: time.Now().UTC(),
+		ID: requestID, Kind: api.RequestKindPerson, Approvals: []api.Approval{}, Status: api.RequestOpen, Title: "Reuse the policy?", Body: "<b>plain</b>", CreatedAt: time.Now().UTC(),
 		Requester: api.Requester{AgentID: s.Tenant.ID, AgentName: "Agent", OwnerID: s.User.ID, OwnerName: s.User.Name},
 	}}
 }

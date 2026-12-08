@@ -10,6 +10,7 @@ export type Member = Pick<api.Member, "id" | "name" | "email" | "role">;
 export type Invitation = { id: string; email: string; expiresAt: string };
 export type FastRequest = {
   id: string;
+  kind: string;
   status: string;
   title: string;
   body: string;
