@@ -213,3 +213,9 @@ test("a status change briefly holds the new submit button", async ({
   await expect(button(page, "Approve reply")).toBeEnabled();
   expect(await sent(page)).toBeUndefined();
 });
+
+test("a missing reply cannot be accepted", async ({ page }) => {
+  await open(page, { patch: { "4": { answer: null } } });
+  await item(page, "is the cache safe").click();
+  await expect(button(page, "Accept reply")).toBeDisabled();
+});

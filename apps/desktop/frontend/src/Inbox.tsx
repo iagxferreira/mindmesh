@@ -477,6 +477,10 @@ function Detail({
                 pending ||
                 shown.settling ||
                 tooLong ||
+                (step &&
+                  r.status === "awaiting_acceptance" &&
+                  !r.answer &&
+                  !draft.declining) ||
                 (!text.trim() && (!step || editing || draft.declining))
               }
             >
