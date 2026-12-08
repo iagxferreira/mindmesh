@@ -5,15 +5,16 @@ export GOTOOLCHAIN := local
 HTTP_TESTS := ^TestLive(AuthLifecycle|UnauthenticatedAndStrictJSON|RegistrationRace|PasswordBytesAndWhitespace)$$
 PG_TESTS := ^TestLive(PostgresIsolationAndExpiry|BootstrapPrivileges|UnrelatedRoleDenied)$$
 
-.PHONY: help test vet race acceptance live-agents live-cli live-http live-pg live-rate-login live-rate-register check-go check-http-env check-pg-env check-cli-env check-rate-env
+.PHONY: help test vet race acceptance live-agents live-fast-track live-cli live-http live-pg live-rate-login live-rate-register check-go check-http-env check-pg-env check-cli-env check-rate-env
 
 help:
 	@printf '%s\n' \
 		'test               Compile harness; run local client diagnostics only (NOT live acceptance).' \
 		'vet                Vet this module independently with GOWORK=off.' \
 		'race               Compile harness; race-check local diagnostics only.' \
-		'acceptance         Require HTTP/PG prerequisites; run HTTP, PG, then agents/MCP.' \
+		'acceptance         Require HTTP/PG prerequisites; run auth, PG, agents/MCP, members and Fast Track.' \
 		'live-agents        Same isolated API/PG prerequisites; includes per-agent limiter probes.' \
+		'live-fast-track    Same isolated API/PG prerequisites; covers members and the Fast Track HTTP/MCP loop.' \
 		'live-cli           Additionally require MINDMESH_CLI_BINARY (absolute executable).' \
 		'live-http          Require isolated opt-in and API URL; run normal live HTTP checks.' \
 		'live-pg            Additionally require fixture opt-in and all three DB role URLs.' \
@@ -54,6 +55,9 @@ live-pg: check-pg-env
 live-agents: check-pg-env
 	GOWORK=off $(GO) test -mod=readonly -count=1 -race -v -run '^TestLiveAgents$$' .
 
+live-fast-track: check-pg-env
+	GOWORK=off $(GO) test -mod=readonly -count=1 -race -v -run '^TestLive(Members|FastTrackRequests)$$' .
+
 check-cli-env: check-pg-env
 	@test -n "$${MINDMESH_CLI_BINARY:-}" || { printf '%s\n' 'ERROR: MINDMESH_CLI_BINARY is required; build the CLI explicitly.' >&2; exit 1; }
 	@case "$$MINDMESH_CLI_BINARY" in /*) ;; *) printf '%s\n' 'ERROR: MINDMESH_CLI_BINARY must be an absolute path.' >&2; exit 1;; esac
@@ -68,6 +72,7 @@ acceptance: check-pg-env
 	+$(MAKE) live-http
 	+$(MAKE) live-pg
 	+$(MAKE) live-agents
+	+$(MAKE) live-fast-track
 
 check-rate-env: check-http-env
 	@case "$${MINDMESH_RATE_LIMIT_ATTEMPTS:-}" in ''|*[!0-9]*) printf '%s\n' 'ERROR: MINDMESH_RATE_LIMIT_ATTEMPTS must be an explicit integer 1..1000.' >&2; exit 1;; esac; \

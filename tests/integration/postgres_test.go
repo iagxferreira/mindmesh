@@ -242,6 +242,9 @@ func TestLiveBootstrapPrivileges(t *testing.T) {
 		"auth.issue_session(uuid,uuid,bytea,timestamp with time zone)",
 		"auth.resolve_session(bytea)",
 		"auth.revoke_session(bytea)",
+		"auth.accept_invitation(text,bytea,text,text,bytea,timestamp with time zone)",
+		"auth.session_password(bytea)",
+		"auth.change_password(bytea,text,text)",
 	}
 	for _, signature := range signatures {
 		var definer, ownerSafe, canAssume, runtimeExecute, publicExecute bool
@@ -307,6 +310,9 @@ func TestLiveUnrelatedRoleDenied(t *testing.T) {
 		`SELECT auth.revoke_session(decode(repeat('00',32),'hex'))`,
 		`SELECT auth.issue_session('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002',decode(repeat('00',32),'hex'),now()+interval '1 hour')`,
 		`SELECT * FROM auth.register_tenant('QA forbidden','qa-forbidden','QA','qa@example.com','not-a-real-hash',decode(repeat('00',32),'hex'),now()+interval '1 hour')`,
+		`SELECT * FROM auth.accept_invitation('qa-missing', decode(repeat('00',32),'hex'), 'QA', 'not-a-real-hash', decode(repeat('00',32),'hex'), now()+interval '1 hour')`,
+		`SELECT auth.session_password(decode(repeat('00',32),'hex'))`,
+		`SELECT auth.change_password(decode(repeat('00',32),'hex'), 'not-a-real-hash', 'also-not-a-real-hash')`,
 	} {
 		tx, err := conn.Begin(ctx)
 		if err != nil {
