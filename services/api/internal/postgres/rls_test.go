@@ -106,6 +106,7 @@ func TestRuntimeRoleIsRestricted(t *testing.T) {
 		"UPDATE app.users SET name = 'x'",
 		"DELETE FROM app.tenants",
 		"DELETE FROM app.sessions",
+		"INSERT INTO app.sessions (token_hash, tenant_id, user_id, expires_at) VALUES (sha256('x'), gen_random_uuid(), gen_random_uuid(), now())",
 		"TRUNCATE app.sessions",
 		"DELETE FROM app.schema_migrations",
 		"CREATE TABLE public.x (i int)",
@@ -379,6 +380,24 @@ func TestSessionFunctions(t *testing.T) {
 	second := digest()
 	exec(t, conn, issue, a.tenant, a.user, second, future)
 
+	verifiedIssue := "SELECT auth.issue_verified_session($1, $2, $3, $4, $5)::int"
+	for _, args := range [][3]string{
+		{a.tenant, a.user, "stored-hash-bravo"},
+		{a.tenant, b.user, "stored-hash-bravo"},
+		{b.tenant, a.user, "stored-hash-alpha"},
+	} {
+		hash := digest()
+		if count(t, conn, verifiedIssue, args[0], args[1], args[2], hash, future) != 0 ||
+			count(t, admin, "SELECT count(*) FROM app.sessions WHERE token_hash = $1", hash) != 0 {
+			t.Fatal("issued without a current matching credential", args)
+		}
+	}
+	expectCode(t, conn, "22023", verifiedIssue, a.tenant, a.user, "stored-hash-alpha", digest(), time.Now().Add(-time.Second))
+	expectCode(t, conn, "23514", verifiedIssue, a.tenant, a.user, "stored-hash-alpha", []byte("short"), future)
+	if count(t, conn, verifiedIssue, a.tenant, a.user, "stored-hash-alpha", digest(), future) != 1 {
+		t.Fatal("current credential was refused")
+	}
+
 	resolve := "SELECT count(*) FROM auth.resolve_session($1)"
 	if n := count(t, conn, resolve+" WHERE tenant_id = $2 AND user_id = $3", second, a.tenant, a.user); n != 1 {
 		t.Fatal("session did not resolve to its identity")
@@ -414,11 +433,21 @@ func TestBootstrapPrivileges(t *testing.T) {
 		WHERE n.nspname = 'auth' AND p.prosecdef AND p.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
 		AND NOT (r.rolcanlogin OR r.rolsuper OR r.rolbypassrls)
 		AND has_function_privilege('mindmesh_api', p.oid, 'EXECUTE')
-		AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) acl WHERE acl.grantee = 0)`); n != 9 {
+		AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) acl WHERE acl.grantee = 0)`); n != 10 {
 		t.Fatalf("hardened functions: %d", n)
 	}
-	if count(t, admin, "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'auth'") != 9 {
+	if count(t, admin, "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'auth'") != 10 {
 		t.Fatal("unexpected function in auth schema")
+	}
+	if count(t, admin, `SELECT count(*) FROM pg_proc
+		WHERE oid = 'auth.issue_verified_session(uuid,uuid,text,bytea,timestamptz)'::regprocedure
+		AND proowner = 'mindmesh_password'::regrole`) != 1 {
+		t.Fatal("verified issuance has an unexpected owner")
+	}
+	if count(t, admin, `SELECT count(*) FROM pg_proc
+		WHERE oid = 'auth.accept_invitation(text,bytea,text,text,bytea,timestamptz)'::regprocedure
+		AND proowner = 'mindmesh_join'::regrole`) != 1 {
+		t.Fatal("invitation acceptance has an unexpected owner")
 	}
 	if count(t, admin, `SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner
 		WHERE r.rolname LIKE 'mindmesh\_%'`) != 0 {
@@ -444,6 +473,7 @@ func TestBootstrapPrivileges(t *testing.T) {
 		"SELECT auth.issue_session(gen_random_uuid(),gen_random_uuid(),sha256('x'),now() + interval '1 hour')",
 		"SELECT auth.resolve_session(sha256('x'))",
 		"SELECT auth.revoke_session(sha256('x'))",
+		"SELECT auth.issue_verified_session(gen_random_uuid(),gen_random_uuid(),'h',sha256('x'),now() + interval '1 hour')",
 		"SELECT auth.resolve_agent_token(sha256('x'))",
 		"SELECT auth.accept_invitation('abc',sha256('c'),'n','h',sha256('t'),now() + interval '1 hour')",
 		"SELECT auth.session_password(sha256('x'))",
@@ -460,7 +490,7 @@ func TestBootstrapPrivileges(t *testing.T) {
 		"mindmesh_session":  {"SELECT id FROM app.users", "SELECT id FROM app.tenants", "UPDATE app.sessions SET expires_at = now()", "SELECT id FROM app.agents"},
 		"mindmesh_join":     {"SELECT id FROM app.users", "SELECT password_hash FROM app.users", "UPDATE app.users SET name = 'x'", "SELECT id FROM app.agents"},
 		"mindmesh_password": {"SELECT email FROM app.users", "UPDATE app.users SET role = 'admin'", "DELETE FROM app.users",
-			"SELECT id FROM app.tenants", "SELECT id FROM app.invitations"},
+			"SELECT id FROM app.tenants", "SELECT id FROM app.invitations", "UPDATE app.sessions SET expires_at = now()"},
 		"mindmesh_agent": {"SELECT name FROM app.agents", "DELETE FROM app.agents", "UPDATE app.agents SET last_used_at = now()",
 			"SELECT id FROM app.users", "SELECT tenant_id FROM app.sessions"},
 	} {

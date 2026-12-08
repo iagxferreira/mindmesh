@@ -148,7 +148,7 @@ func TestPasswordChangeAndRuntimeLimits(t *testing.T) {
 	}
 	keep, other := digest(), digest()
 	for _, hash := range [][]byte{keep, other} {
-		account, err := store.IssueSession(ctx, a.Tenant.ID, credentials.UserID, hash, time.Now().Add(time.Hour))
+		account, err := store.IssueSession(ctx, credentials, hash, time.Now().Add(time.Hour))
 		if err != nil || !account.MustChangePassword {
 			t.Fatal(account, err)
 		}

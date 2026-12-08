@@ -29,7 +29,7 @@ func (s *sessions) RevokeSession(context.Context, []byte) (bool, error) {
 func (s *sessions) FindCredentials(context.Context, string, string) (usecase.Credentials, error) {
 	return usecase.Credentials{}, usecase.ErrInvalidCredentials
 }
-func (s *sessions) IssueSession(context.Context, string, string, []byte, time.Time) (usecase.Account, error) {
+func (s *sessions) IssueSession(context.Context, usecase.Credentials, []byte, time.Time) (usecase.Account, error) {
 	return usecase.Account{}, errors.New("unreachable")
 }
 

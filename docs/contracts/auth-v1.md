@@ -373,6 +373,20 @@ This model trusts the Go service to verify a password before session issuance.
 It is not a database-level password-verification protocol; compromised runtime
 SQL execution is outside that trust boundary.
 
+### Amendment (2026-12-08): verified session issuance
+
+```text
+auth.issue_verified_session(uuid tenant_id, uuid user_id, text verified_hash,
+                            bytea token_hash, timestamptz expires_at)
+  -> boolean
+```
+
+Login issues sessions only through this function. It returns false, which login
+reports as `INVALID_CREDENTIALS`, when the verified password hash is no longer
+current, and it serializes with password change. It is owned by the password
+role, which gains only session insertion. `auth.issue_session` is no longer
+called by the API and is to be revoked by a later migration.
+
 ### Freeze notes
 
 The parsing/body limits, normalization, 24-hour expiry, and logout-failure
