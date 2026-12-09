@@ -62,6 +62,8 @@ Usage:
 Agent commands sign in with your password (prompted, or --password-stdin), act,
 then sign out. Tokens are written to the credentials folder and never printed.
 MINDMESH_SERVER, MINDMESH_WORKSPACE and MINDMESH_EMAIL provide flag defaults.
+agent connect defaults to scopes knowledge:read,requests:create,requests:read,
+requests:respond; override them with --scopes.
 `
 
 // errUsage marks errors that should print usage; exit code 2.

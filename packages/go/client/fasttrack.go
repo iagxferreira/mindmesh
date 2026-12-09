@@ -28,17 +28,58 @@ func validInvitation(i api.Invitation) bool {
 	return validID(i.ID) && strings.TrimSpace(i.Email) != "" && i.ExpiresAt.After(i.CreatedAt)
 }
 
+func validRequestKind(kind string) bool {
+	return kind == api.RequestKindPerson || kind == api.RequestKindAgent
+}
+
+func validApprovalStep(step string) bool {
+	switch step {
+	case api.RequestAwaitingSend, api.RequestAwaitingReceipt,
+		api.RequestAwaitingReply, api.RequestAwaitingAcceptance:
+		return true
+	}
+	return false
+}
+
+func validApprovals(approvals []api.Approval) bool {
+	seen := make(map[string]bool, len(approvals))
+	for _, approval := range approvals {
+		if !validApprovalStep(approval.Step) || !validID(approval.UserID) ||
+			approval.CreatedAt.IsZero() || seen[approval.Step] {
+			return false
+		}
+		seen[approval.Step] = true
+	}
+	return true
+}
+
+func validAnswer(answer api.Answer) bool {
+	return answer.Body != "" && validID(answer.Responder.ID)
+}
+
+// validRequest requires the v2 fields kind and approvals. A v1 server omits
+// them, so v1 responses are intentionally rejected rather than accepted with
+// weaker validation.
 func validRequest(r api.Request) bool {
-	if !validID(r.ID) || r.Title == "" || r.Body == "" || r.CreatedAt.IsZero() ||
-		!validID(r.Requester.AgentID) || !validID(r.Requester.OwnerID) ||
-		(r.Addressee != nil && !validID(r.Addressee.ID)) {
+	if !validID(r.ID) || !validRequestKind(r.Kind) || r.Title == "" || r.Body == "" ||
+		r.CreatedAt.IsZero() || !validID(r.Requester.AgentID) || !validID(r.Requester.OwnerID) ||
+		r.Approvals == nil || (r.Addressee != nil && !validID(r.Addressee.ID)) ||
+		!validApprovals(r.Approvals) {
+		return false
+	}
+	if r.Kind == api.RequestKindAgent &&
+		(r.Addressee == nil || r.Addressee.ID == r.Requester.OwnerID) {
 		return false
 	}
 	switch r.Status {
 	case api.RequestOpen:
 		return r.Answer == nil
+	case api.RequestAwaitingSend, api.RequestAwaitingReceipt:
+		return r.Kind == api.RequestKindAgent && r.Answer == nil
+	case api.RequestAwaitingReply, api.RequestAwaitingAcceptance:
+		return r.Kind == api.RequestKindAgent && (r.Answer == nil || validAnswer(*r.Answer))
 	case api.RequestAnswered, api.RequestDeclined:
-		return r.Answer != nil && r.Answer.Body != "" && validID(r.Answer.Responder.ID)
+		return r.Answer != nil && validAnswer(*r.Answer)
 	}
 	return false
 }
@@ -89,6 +130,12 @@ func (c *Client) DeclineRequest(ctx context.Context, token, id string, in api.De
 
 func (c *Client) DeferRequest(ctx context.Context, token, id string, in api.DeferRequest) (api.Request, error) {
 	return c.requestCall(ctx, token, http.MethodPost, id, "/defer", in)
+}
+
+// ApproveRequest approves the step the caller is being waited on. The body may
+// replace the draft only when approving awaiting_reply.
+func (c *Client) ApproveRequest(ctx context.Context, token, id string, in api.ApproveRequest) (api.Request, error) {
+	return c.requestCall(ctx, token, http.MethodPost, id, "/approve", in)
 }
 
 func (c *Client) requestCall(ctx context.Context, token, method, id, action string, in any) (api.Request, error) {

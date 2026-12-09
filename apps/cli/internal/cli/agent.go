@@ -110,7 +110,7 @@ func agentConnect(ctx context.Context, args []string, env Env) error {
 	fs := newFlags("agent connect", env)
 	a.register(fs, env)
 	fs.StringVar(&name, "name", "", "agent display name")
-	fs.StringVar(&scopes, "scopes", strings.Join([]string{api.ScopeKnowledgeRead, api.ScopeRequestsCreate, api.ScopeRequestsRead}, ","), "comma-separated scopes")
+	fs.StringVar(&scopes, "scopes", strings.Join([]string{api.ScopeKnowledgeRead, api.ScopeRequestsCreate, api.ScopeRequestsRead, api.ScopeRequestsRespond}, ","), "comma-separated scopes")
 	if rest, err := parse(fs, args); err != nil {
 		return err
 	} else if len(rest) > 0 {

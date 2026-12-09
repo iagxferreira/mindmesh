@@ -49,6 +49,41 @@ export namespace api {
 		    return a;
 		}
 	}
+	export class Approval {
+	    step: string;
+	    userId: string;
+	    // Go type: time
+	    createdAt: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Approval(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.step = source["step"];
+	        this.userId = source["userId"];
+	        this.createdAt = this.convertValues(source["createdAt"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ChangePasswordRequest {
 	    currentPassword: string;
 	    newPassword: string;
@@ -243,12 +278,14 @@ export namespace api {
 	}
 	export class Request {
 	    id: string;
+	    kind: string;
 	    status: string;
 	    title: string;
 	    body: string;
 	    requester: Requester;
 	    addressee?: Person;
 	    answer?: Answer;
+	    approvals: Approval[];
 	    // Go type: time
 	    deferredUntil?: any;
 	    // Go type: time
@@ -261,12 +298,14 @@ export namespace api {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
+	        this.kind = source["kind"];
 	        this.status = source["status"];
 	        this.title = source["title"];
 	        this.body = source["body"];
 	        this.requester = this.convertValues(source["requester"], Requester);
 	        this.addressee = this.convertValues(source["addressee"], Person);
 	        this.answer = this.convertValues(source["answer"], Answer);
+	        this.approvals = this.convertValues(source["approvals"], Approval);
 	        this.deferredUntil = this.convertValues(source["deferredUntil"], null);
 	        this.createdAt = this.convertValues(source["createdAt"], null);
 	    }

@@ -74,3 +74,16 @@ Search, evidence, delegate and knowledge publishing are omitted (not in v1).
   put the "already answered" message below the winning answer; both fixed and
   re-reviewed. The unsent text continues below the fold and the pane scrolls.
 - `fast-track-empty-linux.png`: three empty tabs and "Your inbox is clear".
+
+## 2026-12-08: agent request approvals (awaiting human review)
+
+New baselines in `approvals.spec.ts-snapshots/`; no existing baseline changed.
+The implementation agent opened each one; **no person has approved them yet**.
+
+- `approve-send-linux.png`, `approve-receipt-linux.png`: step explanation,
+  approve and decline.
+- `approve-reply-linux.png`: editable draft reply.
+- `accept-reply-linux.png`: reply marked unaccepted, with accept and decline.
+- `waiting-on-others-linux.png`: Waiting tab, no actions.
+
+The Pencil file has no approval frames; these reuse the inbox layout.

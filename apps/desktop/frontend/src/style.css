@@ -793,6 +793,11 @@ textarea:focus-visible {
 .detail .unsent button {
   justify-self: start;
 }
+.step {
+  color: #192322;
+  font-weight: 500;
+  font-size: 14px;
+}
 .detail-note,
 .watching {
   font-size: 13px;

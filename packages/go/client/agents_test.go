@@ -19,7 +19,7 @@ func agentFixture() api.Agent {
 	return api.Agent{
 		ID: testAgentID, TenantID: "8bc90df0-1d16-46a3-8beb-60d76eb45ec7",
 		OwnerID: "7359953b-97d8-41fd-a0c6-9b02f9b47229", Name: "Iago's coding agent",
-		Scopes:    []string{api.ScopeKnowledgeRead, api.ScopeRequestsCreate},
+		Scopes:    []string{api.ScopeKnowledgeRead, api.ScopeRequestsCreate, api.ScopeRequestsRespond},
 		CreatedAt: created, ExpiresAt: created.Add(90 * 24 * time.Hour),
 	}
 }

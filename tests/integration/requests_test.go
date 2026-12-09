@@ -67,10 +67,12 @@ func TestLiveFastTrackRequests(t *testing.T) {
 	toDecline := ask(t, agent, agentCtx, "Another directed question", "Please decline this fixture.", addressee.auth.User.Email)
 	workspace := ask(t, agent, agentCtx, "Workspace question", "Everyone in this workspace can see this.", "")
 	otherWorkspace := ask(t, foreignAgent, foreignCtx, "Foreign question", "Only the other workspace can see this.", "")
-	check(t, uuidPattern.MatchString(direct.ID) && direct.Status == "open" && direct.Answer == nil &&
+	check(t, uuidPattern.MatchString(direct.ID) && direct.Kind == api.RequestKindPerson &&
+		direct.Status == "open" && direct.Answer == nil && direct.Approvals != nil &&
 		direct.Requester.AgentID == creator.Agent.ID && direct.Requester.OwnerID == owner.id() &&
-		direct.Addressee != nil && direct.Addressee.ID == addressee.id() && workspace.Addressee == nil,
-		"creation did not record the authenticated requester or intended recipient")
+		direct.Addressee != nil && direct.Addressee.ID == addressee.id() &&
+		workspace.Kind == api.RequestKindPerson && workspace.Approvals != nil && workspace.Addressee == nil,
+		"creation did not record the person kind, approvals, authenticated requester or intended recipient")
 
 	t.Run("visibility-and-actions", func(t *testing.T) {
 		assertInboxIDs(t, h, owner, direct.ID, toDecline.ID, workspace.ID)

@@ -75,6 +75,7 @@ func New(config Config) http.Handler {
 	private("POST /v1/fast-track/requests/{id}/answer", forMembers, s.answerRequest)
 	private("POST /v1/fast-track/requests/{id}/decline", forMembers, s.declineRequest)
 	private("POST /v1/fast-track/requests/{id}/defer", forMembers, s.deferRequest)
+	private("POST /v1/fast-track/requests/{id}/approve", forMembers, s.approveRequest)
 	private("GET /v1/members", forMembers, s.listMembers)
 	private("POST /v1/members", forAdmins, s.createMember)
 	private("GET /v1/invitations", forAdmins, s.listInvitations)
@@ -273,7 +274,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, usecase.ErrInvalidInvitation):
 		writeError(w, http.StatusUnauthorized, api.CodeInvalidInvitation, "This invitation is not valid.", nil)
 	case errors.Is(err, usecase.ErrRequestNotOpen):
-		writeError(w, http.StatusConflict, api.CodeRequestNotOpen, "This request is no longer open.", nil)
+		writeError(w, http.StatusConflict, api.CodeRequestNotOpen, "This request changed or is no longer open.", nil)
 	default:
 		s.Logger.Error("request failed", "route", r.Pattern, "error", err)
 		writeError(w, http.StatusInternalServerError, api.CodeInternalError, "Something went wrong. Try again.", nil)

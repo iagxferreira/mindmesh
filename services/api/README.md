@@ -56,7 +56,7 @@ Contract: `docs/contracts/agents-mcp-v1.md`. No new environment variables; run
   slot. Tokens last 90 days and are returned only by create and rotate.
 - `POST /mcp` (agent token): stateless Streamable HTTP, protocol 2026-07-28 or
   2025-11-25, tools `whoami`, `list_teammates`, `ask_teammate`,
-  `get_request`. 1 MiB bodies; 120 requests per minute per
+  `get_request`, `check_inbox`, `reply_request`. 1 MiB bodies; 120 requests per minute per
   agent, process-local. A peer address with 300 failed authentications in a
   minute gets 429 before any lookup; agents behind one proxy or NAT share that
   budget. Logging out does not disconnect agents; revoke them.
@@ -83,9 +83,24 @@ until both are applied.
 ## Fast Track
 
 Run `migrate` for `0004_requests.sql`. People list, answer, decline, and defer
-requests under `/v1/fast-track/requests`; agents ask through MCP, at most 20 open
-requests each. Request and answer text is never logged. Revoking an agent keeps
-its requests.
+requests under `/v1/fast-track/requests`; agents ask through MCP, at most 20
+unfinished requests each. Request and answer text is never logged. Revoking an
+agent keeps its requests.
+
+### Agent requests
+
+Contract: `docs/contracts/fast-track-v2.md`; run `migrate` for
+`0007_agent_requests.sql` (readiness fails until then). Existing requests become
+`kind: person`; existing agents keep their scopes.
+
+An agent request moves through four human approvals
+(`POST …/{id}/approve`, or `…/decline`). Visibility is applied in the queries,
+under tenant RLS, and a reply the viewer may not read is never selected.
+`app.request_approvals` is append-only, and an agent request can only be inserted
+in `awaiting_send`.
+
+The addressee's agents find approved requests with `check_inbox` and draft a
+reply with `reply_request`, which needs the new `requests:respond` scope and `requests:read`.
 
 ## Tests
 

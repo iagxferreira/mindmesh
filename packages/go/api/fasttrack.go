@@ -2,11 +2,19 @@ package api
 
 import "time"
 
-// See docs/contracts/fast-track-v1.md.
+// See docs/contracts/fast-track-v1.md and fast-track-v2.md.
 
 const (
 	RoleAdmin  = "admin"
 	RoleMember = "member"
+
+	RequestKindPerson = "person"
+	RequestKindAgent  = "agent"
+
+	RequestAwaitingSend       = "awaiting_send"
+	RequestAwaitingReceipt    = "awaiting_receipt"
+	RequestAwaitingReply      = "awaiting_reply"
+	RequestAwaitingAcceptance = "awaiting_acceptance"
 
 	RequestOpen     = "open"
 	RequestAnswered = "answered"
@@ -84,14 +92,24 @@ type Answer struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// Approval records a person approving one agent-request step. Step is the
+// awaiting_* status that was approved.
+type Approval struct {
+	Step      string    `json:"step"`
+	UserID    string    `json:"userId"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 type Request struct {
 	ID            string     `json:"id"`
+	Kind          string     `json:"kind"`
 	Status        string     `json:"status"`
 	Title         string     `json:"title"`
 	Body          string     `json:"body"`
 	Requester     Requester  `json:"requester"`
 	Addressee     *Person    `json:"addressee"`
 	Answer        *Answer    `json:"answer"`
+	Approvals     []Approval `json:"approvals"`
 	DeferredUntil *time.Time `json:"deferredUntil"`
 	CreatedAt     time.Time  `json:"createdAt"`
 }
@@ -106,6 +124,13 @@ type DeclineRequest struct {
 
 type DeferRequest struct {
 	Until *time.Time `json:"until"`
+}
+
+// ApproveRequest approves the step named by ExpectedStatus. Body may replace
+// the draft only when approving awaiting_reply.
+type ApproveRequest struct {
+	ExpectedStatus string `json:"expectedStatus"`
+	Body           string `json:"body,omitempty"`
 }
 
 // MCP tool payloads.
@@ -124,6 +149,7 @@ type AskTeammateInput struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	To    string `json:"to,omitempty"`
+	Kind  string `json:"kind,omitempty"`
 }
 
 type GetRequestInput struct {
@@ -132,4 +158,19 @@ type GetRequestInput struct {
 
 type RequestResult struct {
 	Request Request `json:"request"`
+}
+
+// CheckInboxInput is the empty input of the check_inbox tool.
+type CheckInboxInput struct{}
+
+// CheckInboxResult is the check_inbox output: open incoming agent requests and
+// this agent's recently finished requests, newest first.
+type CheckInboxResult struct {
+	Incoming []Request `json:"incoming"`
+	Replies  []Request `json:"replies"`
+}
+
+type ReplyRequestInput struct {
+	ID   string `json:"id"`
+	Body string `json:"body"`
 }
