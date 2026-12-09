@@ -22,10 +22,16 @@ func TestConfig(t *testing.T) {
 		{},
 		{"DATABASE_URL": "x", "MINDMESH_REGISTRATION_ENABLED": "yes please"},
 		{"DATABASE_URL": "x", "MINDMESH_REGISTER_RATE_PER_MINUTE": "0"},
+		{"DATABASE_URL": "x", "MINDMESH_TRUSTED_PROXIES": "proxy.internal"},
+		{"DATABASE_URL": "x", "MINDMESH_TRUSTED_PROXIES": "0.0.0.0/0"},
 	} {
 		if _, err := loadConfig(env(values)); err == nil {
 			t.Errorf("accepted %v", values)
 		}
+	}
+	c, err = loadConfig(env(map[string]string{"DATABASE_URL": "x", "MINDMESH_TRUSTED_PROXIES": "127.0.0.1, 10.0.0.0/8"}))
+	if err != nil || len(c.trustedProxies) != 2 {
+		t.Fatal(c.trustedProxies, err)
 	}
 	if run(context.Background(), []string{"bogus"}, env(nil)) == nil {
 		t.Fatal("accepted unknown command")

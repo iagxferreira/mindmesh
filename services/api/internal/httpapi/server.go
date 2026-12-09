@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -36,8 +37,10 @@ type Config struct {
 	// Limits are attempts per client address per minute.
 	RegisterLimit int
 	LoginLimit    int
-	Now           func() time.Time
-	Logger        *slog.Logger
+	// TrustedProxies are the peers whose X-Forwarded-For names the client.
+	TrustedProxies []netip.Prefix
+	Now            func() time.Time
+	Logger         *slog.Logger
 }
 
 type server struct{ Config }

@@ -37,10 +37,21 @@ Never give the migration variables to the API server. The password is sent in an
 | `MINDMESH_REGISTRATION_ENABLED` | `false` | Open self-service registration (set `true` for local development) |
 | `MINDMESH_REGISTER_RATE_PER_MINUTE` | `5` | Per client address, process-local |
 | `MINDMESH_LOGIN_RATE_PER_MINUTE` | `10` | Per client address, process-local |
+| `MINDMESH_TRUSTED_PROXIES` | empty | Comma-separated IPs or CIDRs of reverse proxies whose `X-Forwarded-For` names the client |
 
 The server speaks plain HTTP. Any non-loopback deployment must terminate TLS in
-front of it, and use `sslmode=verify-full` for a remote database. Rate limits key
-on the direct peer address, so clients behind one proxy or NAT share a limit.
+front of it, and use `sslmode=verify-full` for a remote database.
+
+Rate limits (register, join, login, password, failed `/mcp` authentication) key
+on the direct peer address, so clients behind one proxy or NAT share a limit. To
+limit each client behind a reverse proxy, list the proxy in
+`MINDMESH_TRUSTED_PROXIES`. For those peers only, the client is the rightmost
+`X-Forwarded-For` address that is not itself listed. A missing header, a
+malformed entry reached before that address (including `ip:port`), or only
+listed addresses fall back to the peer. Invalid entries and `/0` prefixes stop
+startup. List only proxies that append to or overwrite the header, as narrowly
+as possible: any host in a listed range can choose its own rate limit key.
+`Forwarded` and `X-Real-IP` are ignored.
 
 Code layout: `internal/usecase` (policy; no HTTP or pgx), `internal/httpapi`
 (HTTP transport and `/mcp` authentication), `internal/mcpapi` (MCP tools), `internal/postgres` (explicit pgx SQL and RLS transactions),
@@ -57,9 +68,9 @@ Contract: `docs/contracts/agents-mcp-v1.md`. No new environment variables; run
 - `POST /mcp` (agent token): stateless Streamable HTTP, protocol 2026-07-28 or
   2025-11-25, tools `whoami`, `list_teammates`, `ask_teammate`,
   `get_request`, `check_inbox`, `reply_request`. 1 MiB bodies; 120 requests per minute per
-  agent, process-local. A peer address with 300 failed authentications in a
-  minute gets 429 before any lookup; agents behind one proxy or NAT share that
-  budget. Logging out does not disconnect agents; revoke them.
+  agent, process-local. A client address (see `MINDMESH_TRUSTED_PROXIES`) with 300 failed authentications in a
+  minute gets 429 before any lookup; agents behind one NAT or untrusted proxy
+  share that budget. Logging out does not disconnect agents; revoke them.
 - 2026-07-28 requests need the `MCP-Protocol-Version`, `Mcp-Method`, and (for
   tool calls) `Mcp-Name` headers, as the protocol specifies.
 - Cross-origin browser requests get 403. A request arriving on a loopback

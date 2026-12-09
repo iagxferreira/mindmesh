@@ -14,7 +14,7 @@ import (
 
 const (
 	agentRequestsPerMinute = 120
-	// Failed /mcp authentications allowed per peer address.
+	// Failed /mcp authentications allowed per client address.
 	failedAgentAuthPerMinute = 300
 )
 
@@ -31,15 +31,15 @@ func (s *server) mcpEndpoint() http.Handler {
 	endpoint := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Reserve a failure before any database work and return it once the
 		// token proves valid. Concurrent guesses cannot exceed the budget.
-		peer := clientKey(r.RemoteAddr)
-		if ok, wait := failures.allow(peer); !ok {
+		client := s.client(r)
+		if ok, wait := failures.allow(client); !ok {
 			writeRateLimited(w, wait)
 			return
 		}
 		identity, err := s.AuthenticateAgent.Execute(r.Context(), bearer(r))
 		var limited *usecase.RateLimitedError
 		if err == nil || errors.As(err, &limited) {
-			failures.release(peer)
+			failures.release(client)
 		}
 		if errors.Is(err, usecase.ErrUnauthenticated) {
 			w.Header().Set("WWW-Authenticate", "Bearer")
