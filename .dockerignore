@@ -9,3 +9,6 @@
 **/test-results
 **/playwright-report
 design
+backups
+**/.env
+**/.env.*

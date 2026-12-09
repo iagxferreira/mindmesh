@@ -2,6 +2,8 @@
 
 Keep your team connected without breaking your flow.
 
+**To install and use it, see [the installation guide](docs/install.md).**
+
 Read [the vision](VISION.md), [project instructions](AGENTS.md), and
 [the first-slice plan](docs/plans/001-tenants-auth.md).
 

@@ -6,7 +6,7 @@ COMPOSE ?= $(DOCKER) compose
 .PHONY: help doctor setup install update uninstall check check-api check-desktop test test-shared test-api \
 	test-desktop test-ui test-visual test-integration build api-run api-build \
 	desktop-dev desktop-build browser-dev up down logs ps db-up migrate docker-build \
-	env test-api-docker check-cli test-cli verify
+	env prod-env prod-up prod-down prod-logs prod-backup test-api-docker check-cli test-cli verify
 
 help: ## Show development commands
 	@awk 'BEGIN { FS = ":.*## "; printf "\nMindmesh development\n\n" } /^[a-zA-Z0-9_-]+:.*## / { printf "  %-22s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -97,6 +97,29 @@ env: ## Create .env with random local secrets; never overwrites an existing file
 	  echo "MINDMESH_RUNTIME_PASSWORD=$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"; \
 	  echo "TEST_POSTGRES_PASSWORD=$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"; \
 	} > .env; echo "Created .env (mode 600). Keep it out of version control."
+
+PROD = $(COMPOSE) -f deploy/compose.yaml
+
+prod-env: ## Create deploy/.env with random passwords (needs DOMAIN=); never overwrites
+	@test -n "$(DOMAIN)" || { echo "Set DOMAIN=your.domain"; exit 1; }
+	@if [ -e deploy/.env ]; then echo "deploy/.env already exists; leaving it unchanged."; exit 0; fi; \
+	umask 077; { \
+	  echo "MINDMESH_DOMAIN=$(DOMAIN)"; \
+	  echo "POSTGRES_PASSWORD=$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"; \
+	  echo "MINDMESH_RUNTIME_PASSWORD=$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"; \
+	} > deploy/.env; echo "Created deploy/.env (mode 600). Back it up privately."
+
+prod-up: ## Build and start the production stack
+	$(PROD) up -d --build --wait
+
+prod-down: ## Stop production services; keeps data
+	$(PROD) down
+
+prod-logs: ## Follow production logs
+	$(PROD) logs -f
+
+prod-backup: ## Dump roles and database into backups/
+	sh deploy/backup.sh
 
 docker-build: ## Build the API runtime image through Compose
 	$(COMPOSE) build api

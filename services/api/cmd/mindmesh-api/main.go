@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
@@ -67,6 +68,7 @@ type config struct {
 	registration         bool
 	registerLimit        int
 	loginLimit           int
+	trustedProxies       []netip.Prefix
 }
 
 func loadConfig(env func(string) string) (config, error) {
@@ -88,6 +90,9 @@ func loadConfig(env func(string) string) (config, error) {
 	}
 	if c.loginLimit, err = positive(env, "MINDMESH_LOGIN_RATE_PER_MINUTE", 10); err != nil {
 		return c, err
+	}
+	if c.trustedProxies, err = httpapi.ParseTrustedProxies(env("MINDMESH_TRUSTED_PROXIES")); err != nil {
+		return c, fmt.Errorf("MINDMESH_TRUSTED_PROXIES: %w", err)
 	}
 	return c, nil
 }
@@ -147,13 +152,14 @@ func serve(ctx context.Context, env func(string) string) error {
 		AuthenticateAgent: &usecase.AuthenticateAgent{
 			Agents: store, Tokens: agentTokens, Throttle: httpapi.NewAgentThrottle(time.Now), Now: time.Now,
 		},
-		WhoAmI:        &usecase.WhoAmI{Profiles: store},
-		AgentRequests: &usecase.AgentRequests{Requests: store, Now: time.Now},
-		Ready:         store.Ready,
-		RegisterLimit: c.registerLimit,
-		LoginLimit:    c.loginLimit,
-		Now:           time.Now,
-		Logger:        logger,
+		WhoAmI:         &usecase.WhoAmI{Profiles: store},
+		AgentRequests:  &usecase.AgentRequests{Requests: store, Now: time.Now},
+		Ready:          store.Ready,
+		TrustedProxies: c.trustedProxies,
+		RegisterLimit:  c.registerLimit,
+		LoginLimit:     c.loginLimit,
+		Now:            time.Now,
+		Logger:         logger,
 	})
 	listener, err := net.Listen("tcp", c.address)
 	if err != nil {
