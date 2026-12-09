@@ -1,0 +1,9 @@
+# Caddy obtains and renews certificates itself, and replaces any
+# client-supplied X-Forwarded-For with the real peer address.
+{$MINDMESH_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy api:8080
+}
