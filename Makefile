@@ -98,16 +98,16 @@ env: ## Create .env with random local secrets; never overwrites an existing file
 	  echo "TEST_POSTGRES_PASSWORD=$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"; \
 	} > .env; echo "Created .env (mode 600). Keep it out of version control."
 
-PROD = $(COMPOSE) -f compose.prod.yaml --env-file .env.production
+PROD = $(COMPOSE) -f deploy/compose.yaml
 
-prod-env: ## Create .env.production (needs DOMAIN=); never overwrites
+prod-env: ## Create deploy/.env with random passwords (needs DOMAIN=); never overwrites
 	@test -n "$(DOMAIN)" || { echo "Set DOMAIN=your.domain"; exit 1; }
-	@if [ -e .env.production ]; then echo ".env.production already exists; leaving it unchanged."; exit 0; fi; \
+	@if [ -e deploy/.env ]; then echo "deploy/.env already exists; leaving it unchanged."; exit 0; fi; \
 	umask 077; { \
 	  echo "MINDMESH_DOMAIN=$(DOMAIN)"; \
 	  echo "POSTGRES_PASSWORD=$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"; \
 	  echo "MINDMESH_RUNTIME_PASSWORD=$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"; \
-	} > .env.production; echo "Created .env.production (mode 600). Back it up privately."
+	} > deploy/.env; echo "Created deploy/.env (mode 600). Back it up privately."
 
 prod-up: ## Build and start the production stack
 	$(PROD) up -d --build --wait

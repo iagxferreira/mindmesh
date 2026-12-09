@@ -3,7 +3,7 @@
 # password hashes and all workspace content: keep them private and off-host.
 set -eu
 umask 077
-compose="docker compose -f compose.prod.yaml --env-file .env.production"
+compose="docker compose -f deploy/compose.yaml"
 dir="backups/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$dir"
 $compose exec -T db pg_dumpall -U postgres --globals-only >"$dir/globals.sql"

@@ -1,13 +1,15 @@
-# Single-host production stack: Caddy (HTTPS), API, one-shot migration, PostgreSQL.
-# Secrets and the domain come from an uncommitted .env.production
-# (create it with `make prod-env DOMAIN=mindmesh.example.com`).
+# Mindmesh on one server: HTTPS proxy, API, one-shot migration and PostgreSQL.
+#
+#   cp config.example.env .env      then edit the three values
+#   docker compose up -d --build    (run from this folder)
+#
 # Never run `down -v`: it deletes the database and certificates.
 
 name: mindmesh-prod
 
 x-api-image: &api-image
   build:
-    context: .
+    context: ..
     dockerfile: services/api/Dockerfile
     target: runtime
   image: mindmesh-api:prod
@@ -25,7 +27,7 @@ services:
   db:
     image: postgres:18.7-trixie
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make prod-env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in deploy/.env (see config.example.env)}
       POSTGRES_DB: mindmesh
     volumes:
       - db-data:/var/lib/postgresql
@@ -44,7 +46,7 @@ services:
     command: ["migrate"]
     environment:
       MIGRATION_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/mindmesh?sslmode=disable
-      MINDMESH_RUNTIME_PASSWORD: ${MINDMESH_RUNTIME_PASSWORD:?run make prod-env}
+      MINDMESH_RUNTIME_PASSWORD: ${MINDMESH_RUNTIME_PASSWORD:?set it in deploy/.env (see config.example.env)}
     networks: [data]
     depends_on:
       db: { condition: service_healthy }
@@ -68,15 +70,15 @@ services:
 
   proxy:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
-    environment:
-      MINDMESH_DOMAIN: ${MINDMESH_DOMAIN:?set MINDMESH_DOMAIN in .env.production}
     ports:
       - "${MINDMESH_HTTP_PORT:-80}:80"
       - "${MINDMESH_HTTPS_PORT:-443}:443"
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
     networks:
       web:
         ipv4_address: ${MINDMESH_PROXY_IP:-172.30.57.2}
@@ -101,3 +103,16 @@ volumes:
   db-data:
   caddy-data:
   caddy-config:
+
+configs:
+  # Caddy obtains and renews certificates itself, and replaces any
+  # client-supplied X-Forwarded-For with the real peer address.
+  caddyfile:
+    content: |
+      ${MINDMESH_DOMAIN:?set it in deploy/.env (see config.example.env)} {
+        header Strict-Transport-Security "max-age=31536000"
+        request_body {
+          max_size 1MB
+        }
+        reverse_proxy api:8080
+      }
